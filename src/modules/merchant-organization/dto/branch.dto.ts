@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsBoolean, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
+
+const emptyToUndefined = ({ value }: { value: unknown }) =>
+  value === '' || value === null ? undefined : typeof value === 'string' ? value.trim() : value;
+
+const emptyToNull = ({ value }: { value: unknown }) =>
+  value === '' ? null : typeof value === 'string' ? value.trim() : value;
 
 export class CreateBranchDto {
   @ApiProperty({ example: 'BR-KANDY-01' })
@@ -28,6 +35,7 @@ export class CreateBranchDto {
   isMain?: boolean;
 
   @ApiPropertyOptional()
+  @Transform(emptyToUndefined)
   @IsOptional()
   @IsUUID('4')
   defaultWarehouseId?: string;
@@ -35,8 +43,10 @@ export class CreateBranchDto {
 
 export class UpdateBranchDto {
   @ApiPropertyOptional()
+  @Transform(emptyToUndefined)
   @IsOptional()
   @IsString()
+  @MinLength(2)
   name?: string;
 
   @ApiPropertyOptional()
@@ -55,9 +65,10 @@ export class UpdateBranchDto {
   isMain?: boolean;
 
   @ApiPropertyOptional()
+  @Transform(emptyToNull)
   @IsOptional()
   @IsUUID('4')
-  defaultWarehouseId?: string;
+  defaultWarehouseId?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

@@ -40,20 +40,20 @@ export class WarehouseService {
   }
 
   async createWarehouse(merchantId: string, dto: CreateWarehouseDto, actorId: string) {
-    // 1. Check Subscription Plan maxWarehouses Limit
+    // 1. Check Subscription Plan maxWarehouses Limit (fallback to 1 if no plan record)
     const activeSub = await this.db.merchantSubscription.findFirst({
       where: { merchantId },
       orderBy: { createdAt: 'desc' },
       include: { plan: true },
     });
 
-    if (activeSub) {
-      const warehouseCount = await this.db.warehouse.count({ where: { merchantId } });
-      if (warehouseCount >= activeSub.plan.maxWarehouses) {
-        throw new ForbiddenException(
-          `Warehouse limit reached (${activeSub.plan.maxWarehouses} warehouses max for ${activeSub.plan.name}). Please upgrade your plan.`,
-        );
-      }
+    const maxWarehouses = activeSub?.plan?.maxWarehouses ?? 1;
+    const planName = activeSub?.plan?.name ?? 'Default Starter Limit';
+    const warehouseCount = await this.db.warehouse.count({ where: { merchantId } });
+    if (warehouseCount >= maxWarehouses) {
+      throw new ForbiddenException(
+        `Warehouse limit reached (${maxWarehouses} warehouses max for ${planName}). Please upgrade your plan.`,
+      );
     }
 
     // 2. Check Code Uniqueness within Merchant
@@ -72,17 +72,37 @@ export class WarehouseService {
 
     // 3. Create Warehouse
     const warehouse = await this.db.$transaction(async (tx) => {
+      if (dto.isMain) {
+        await tx.warehouse.updateMany({
+          where: { merchantId, isMain: true },
+          data: { isMain: false },
+        });
+      }
+
       const w = await tx.warehouse.create({
         data: {
           merchantId,
           code: dto.code.trim().toUpperCase(),
           name: dto.name.trim(),
-          address: dto.address?.trim(),
-          phone: dto.phone?.trim(),
+          address: dto.address?.trim() || null,
+          phone: dto.phone?.trim() || null,
           isMain: dto.isMain ?? false,
           isActive: true,
         },
       });
+
+      // Keep Merchant Owners' explicit warehouse access synchronized with newly created warehouse
+      const ownerUsers = await tx.merchantUser.findMany({
+        where: { merchantId, OR: [{ role: 'MERCHANT_OWNER' }, { isOwner: true }] },
+        select: { id: true, warehouseAccess: { select: { id: true }, take: 1 } },
+      });
+      const ownersToGrant = ownerUsers.filter((u) => u.warehouseAccess.length > 0);
+      if (ownersToGrant.length > 0) {
+        await tx.merchantUserWarehouseAccess.createMany({
+          data: ownersToGrant.map((u) => ({ merchantUserId: u.id, warehouseId: w.id })),
+          skipDuplicates: true,
+        });
+      }
 
       await tx.auditLog.create({
         data: {
@@ -92,7 +112,7 @@ export class WarehouseService {
           action: AuditAction.CREATE as any,
           entityType: 'Warehouse',
           entityId: w.id,
-          newValues: { code: w.code, name: w.name },
+          newValues: { code: w.code, name: w.name, isMain: w.isMain },
         },
       });
 
@@ -115,12 +135,19 @@ export class WarehouseService {
     }
 
     const updated = await this.db.$transaction(async (tx) => {
+      if (dto.isMain === true) {
+        await tx.warehouse.updateMany({
+          where: { merchantId, isMain: true, id: { not: id } },
+          data: { isMain: false },
+        });
+      }
+
       const w = await tx.warehouse.update({
         where: { id },
         data: {
           ...(dto.name ? { name: dto.name.trim() } : {}),
-          ...(dto.address !== undefined ? { address: dto.address?.trim() } : {}),
-          ...(dto.phone !== undefined ? { phone: dto.phone?.trim() } : {}),
+          ...(dto.address !== undefined ? { address: dto.address?.trim() || null } : {}),
+          ...(dto.phone !== undefined ? { phone: dto.phone?.trim() || null } : {}),
           ...(dto.isMain !== undefined ? { isMain: dto.isMain } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         },

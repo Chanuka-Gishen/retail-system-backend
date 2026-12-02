@@ -14,6 +14,7 @@ import { BranchService } from '../services/branch.service';
 import { CreateBranchDto, UpdateBranchDto } from '../dto/branch.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { MerchantOwnerGuard } from '../../../common/guards/merchant-owner.guard';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
@@ -40,8 +41,9 @@ export class BranchController {
   }
 
   @Post()
+  @UseGuards(MerchantOwnerGuard)
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create new branch store (verifies plan maxBranches limit)' })
+  @ApiOperation({ summary: 'Create new branch store (Merchant Owner / Super Admin only, verifies plan maxBranches limit)' })
   async createBranch(
     @Body() dto: CreateBranchDto,
     @CurrentUser() user: AuthenticatedUserContext,
@@ -50,7 +52,8 @@ export class BranchController {
   }
 
   @Put(':id')
-  @ApiOperation({ summary: 'Update branch store information' })
+  @UseGuards(MerchantOwnerGuard)
+  @ApiOperation({ summary: 'Update branch store information (Merchant Owner / Super Admin only)' })
   async updateBranch(
     @Param('id') id: string,
     @Body() dto: UpdateBranchDto,

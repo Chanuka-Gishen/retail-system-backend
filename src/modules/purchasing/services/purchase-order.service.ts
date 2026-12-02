@@ -74,7 +74,7 @@ export class PurchaseOrderService {
           include: {
             variant: {
               include: {
-                product: { select: { id: true, code: true, name: true, unit: true } },
+                product: { select: { id: true, code: true, name: true, unit: true, piecesPerCarton: true } },
               },
             },
           },
@@ -127,11 +127,11 @@ export class PurchaseOrderService {
     }
 
     // 3. Validate Variants
-    const variantIds = dto.items.map((i) => i.variantId);
+    const uniqueVariantIds = Array.from(new Set(dto.items.map((i) => i.variantId)));
     const variants = await this.db.productVariant.findMany({
-      where: { id: { in: variantIds }, merchantId },
+      where: { id: { in: uniqueVariantIds }, merchantId },
     });
-    if (variants.length !== variantIds.length) {
+    if (variants.length !== uniqueVariantIds.length) {
       throw new BadRequestException('One or more product variants were not found.');
     }
 
@@ -161,11 +161,16 @@ export class PurchaseOrderService {
     const other = Number(dto.otherCharges || 0);
     const grandTotal = Math.max(0, subtotal - headerDiscount + headerTax + shipping + other);
 
-    // 5. Generate PO number
-    const count = await this.db.purchaseOrder.count({ where: { merchantId } });
+    // 5. Generate PO number safely
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const seq = String(count + 1).padStart(4, '0');
-    const poNumber = `PO-${dateStr}-${seq}`;
+    const prefix = `PO-${dateStr}-`;
+    const latestPo = await this.db.purchaseOrder.findFirst({
+      where: { merchantId, poNumber: { startsWith: prefix } },
+      orderBy: { poNumber: 'desc' },
+      select: { poNumber: true },
+    });
+    const lastSeq = latestPo ? parseInt(latestPo.poNumber.slice(prefix.length), 10) || 0 : 0;
+    const poNumber = `${prefix}${String(lastSeq + 1).padStart(4, '0')}`;
 
     return this.db.purchaseOrder.create({
       data: {
@@ -244,6 +249,12 @@ export class PurchaseOrderService {
       throw new NotFoundException(`Purchase Order ${id} not found.`);
     }
 
+    if (po.status !== PurchaseOrderStatus.DRAFT && po.status !== PurchaseOrderStatus.PENDING_APPROVAL) {
+      throw new BadRequestException(
+        `Cannot reject PO with status "${po.status}". Only DRAFT or PENDING_APPROVAL POs can be rejected.`,
+      );
+    }
+
     return this.db.purchaseOrder.update({
       where: { id },
       data: {
@@ -307,7 +318,9 @@ export class PurchaseOrderService {
     }
 
     let updateData: Prisma.PurchaseOrderUpdateInput = {
-      ...(dto.expectedDate && { expectedDate: new Date(dto.expectedDate) }),
+      ...(dto.expectedDate !== undefined && {
+        expectedDate: dto.expectedDate && dto.expectedDate.trim() !== '' ? new Date(dto.expectedDate) : null,
+      }),
       ...(dto.paymentTerms !== undefined && { paymentTerms: dto.paymentTerms }),
       ...(dto.referenceNumber !== undefined && { referenceNumber: dto.referenceNumber }),
       ...(dto.discountAmount !== undefined && { discountAmount: dto.discountAmount }),
@@ -318,6 +331,14 @@ export class PurchaseOrderService {
     };
 
     if (dto.items && dto.items.length > 0) {
+      const uniqueVariantIds = Array.from(new Set(dto.items.map((i) => i.variantId)));
+      const variants = await this.db.productVariant.findMany({
+        where: { id: { in: uniqueVariantIds }, merchantId },
+      });
+      if (variants.length !== uniqueVariantIds.length) {
+        throw new BadRequestException('One or more product variants were not found.');
+      }
+
       let subtotal = 0;
       const itemsData = dto.items.map((item) => {
         const gross = Number(item.quantityOrdered) * Number(item.unitCost);
@@ -366,9 +387,18 @@ export class PurchaseOrderService {
       });
     }
 
+    const headerDiscount = dto.discountAmount !== undefined ? Number(dto.discountAmount) : Number(po.discountAmount);
+    const headerTax = dto.taxAmount !== undefined ? Number(dto.taxAmount) : Number(po.taxAmount);
+    const shipping = dto.shippingCharges !== undefined ? Number(dto.shippingCharges) : Number(po.shippingCharges);
+    const other = dto.otherCharges !== undefined ? Number(dto.otherCharges) : Number(po.otherCharges);
+    const grandTotal = Math.max(0, Number(po.subtotal) - headerDiscount + headerTax + shipping + other);
+
     return this.db.purchaseOrder.update({
       where: { id },
-      data: updateData,
+      data: {
+        ...updateData,
+        totalAmount: grandTotal,
+      },
       include: {
         supplier: { select: { id: true, code: true, name: true } },
         warehouse: { select: { id: true, code: true, name: true } },

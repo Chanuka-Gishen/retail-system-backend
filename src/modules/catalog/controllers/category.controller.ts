@@ -14,6 +14,7 @@ import { CategoryService } from '../services/category.service';
 import { CreateCategoryDto, UpdateCategoryDto } from '../dto/category.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { MerchantOwnerGuard } from '../../../common/guards/merchant-owner.guard';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
@@ -40,8 +41,9 @@ export class CategoryController {
   }
 
   @Post()
+  @UseGuards(MerchantOwnerGuard)
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create new product category' })
+  @ApiOperation({ summary: 'Create new item category (Merchant Owner only)' })
   async createCategory(
     @Body() dto: CreateCategoryDto,
     @CurrentUser() user: AuthenticatedUserContext,
@@ -50,7 +52,8 @@ export class CategoryController {
   }
 
   @Put(':id')
-  @ApiOperation({ summary: 'Update product category' })
+  @UseGuards(MerchantOwnerGuard)
+  @ApiOperation({ summary: 'Update item category (Merchant Owner only)' })
   async updateCategory(
     @Param('id') id: string,
     @Body() dto: UpdateCategoryDto,

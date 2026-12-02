@@ -118,6 +118,21 @@ export class CategoryService {
       throw new NotFoundException(`Category ${id} not found.`);
     }
 
+    const nextCode = dto.code ? dto.code.trim().toUpperCase() : undefined;
+    if (nextCode && nextCode !== category.code) {
+      const duplicate = await this.db.category.findUnique({
+        where: {
+          merchantId_code: {
+            merchantId,
+            code: nextCode,
+          },
+        },
+      });
+      if (duplicate && duplicate.id !== id) {
+        throw new ConflictException(`Category with code ${nextCode} already exists.`);
+      }
+    }
+
     if (dto.parentId) {
       if (dto.parentId === id) {
         throw new BadRequestException('A category cannot be its own parent.');
@@ -134,9 +149,10 @@ export class CategoryService {
       const c = await tx.category.update({
         where: { id },
         data: {
+          ...(nextCode ? { code: nextCode } : {}),
           ...(dto.name ? { name: dto.name.trim() } : {}),
-          ...(dto.description !== undefined ? { description: dto.description?.trim() } : {}),
-          ...(dto.parentId !== undefined ? { parentId: dto.parentId } : {}),
+          ...(dto.description !== undefined ? { description: dto.description ? dto.description.trim() : null } : {}),
+          ...(dto.parentId !== undefined ? { parentId: dto.parentId || null } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         },
       });
@@ -149,7 +165,7 @@ export class CategoryService {
           action: AuditAction.UPDATE as any,
           entityType: 'Category',
           entityId: c.id,
-          newValues: { name: c.name, isActive: c.isActive },
+          newValues: { code: c.code, name: c.name, isActive: c.isActive },
         },
       });
 

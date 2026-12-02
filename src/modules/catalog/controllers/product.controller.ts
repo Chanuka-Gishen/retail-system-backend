@@ -32,13 +32,23 @@ export class ProductController {
   constructor(private productService: ProductService) {}
 
   @Get('products')
-  @ApiOperation({ summary: 'List and filter catalog products' })
-  @ApiResponse({ status: 200, description: 'Paginated list of products' })
+  @ApiOperation({ summary: 'List and filter catalog items' })
+  @ApiResponse({ status: 200, description: 'Paginated list of items' })
   async listProducts(
     @CurrentUser() user: AuthenticatedUserContext,
     @Query() query: ListProductsQueryDto,
   ) {
     return this.productService.listProducts(user.merchantId!, query);
+  }
+
+  @Get('variants')
+  @ApiOperation({ summary: 'List and filter catalog item variants' })
+  @ApiResponse({ status: 200, description: 'Paginated list of item variants' })
+  async listVariants(
+    @CurrentUser() user: AuthenticatedUserContext,
+    @Query() query: ListProductsQueryDto,
+  ) {
+    return this.productService.listVariants(user.merchantId!, query);
   }
 
   @Get('products/:id')

@@ -47,23 +47,33 @@ export class BranchService {
   }
 
   async createBranch(merchantId: string, dto: CreateBranchDto, actorId: string) {
-    // 1. Check Subscription Plan maxBranches Limit
+    // 1. Check Subscription Plan maxBranches Limit (fallback to 1 if no plan record)
     const activeSub = await this.db.merchantSubscription.findFirst({
       where: { merchantId },
       orderBy: { createdAt: 'desc' },
       include: { plan: true },
     });
 
-    if (activeSub) {
-      const branchCount = await this.db.branch.count({ where: { merchantId } });
-      if (branchCount >= activeSub.plan.maxBranches) {
-        throw new ForbiddenException(
-          `Branch limit reached (${activeSub.plan.maxBranches} branches max for ${activeSub.plan.name}). Please upgrade your plan.`,
-        );
+    const maxBranches = activeSub?.plan?.maxBranches ?? 1;
+    const planName = activeSub?.plan?.name ?? 'Default Starter Limit';
+    const branchCount = await this.db.branch.count({ where: { merchantId } });
+    if (branchCount >= maxBranches) {
+      throw new ForbiddenException(
+        `Branch limit reached (${maxBranches} branches max for ${planName}). Please upgrade your plan.`,
+      );
+    }
+
+    // 2. Validate Default Warehouse belongs to Merchant (if provided)
+    if (dto.defaultWarehouseId) {
+      const wh = await this.db.warehouse.findFirst({
+        where: { id: dto.defaultWarehouseId, merchantId },
+      });
+      if (!wh) {
+        throw new NotFoundException(`Default warehouse ${dto.defaultWarehouseId} not found.`);
       }
     }
 
-    // 2. Check Code Uniqueness within Merchant
+    // 3. Check Code Uniqueness within Merchant
     const existing = await this.db.branch.findUnique({
       where: {
         merchantId_code: {
@@ -77,20 +87,40 @@ export class BranchService {
       throw new ConflictException(`Branch with code ${dto.code} already exists.`);
     }
 
-    // 3. Create Branch
+    // 4. Create Branch
     const branch = await this.db.$transaction(async (tx) => {
+      if (dto.isMain) {
+        await tx.branch.updateMany({
+          where: { merchantId, isMain: true },
+          data: { isMain: false },
+        });
+      }
+
       const b = await tx.branch.create({
         data: {
           merchantId,
           code: dto.code.trim().toUpperCase(),
           name: dto.name.trim(),
-          address: dto.address?.trim(),
-          phone: dto.phone?.trim(),
+          address: dto.address?.trim() || null,
+          phone: dto.phone?.trim() || null,
           isMain: dto.isMain ?? false,
-          defaultWarehouseId: dto.defaultWarehouseId,
+          defaultWarehouseId: dto.defaultWarehouseId || null,
           isActive: true,
         },
       });
+
+      // Keep Merchant Owners' explicit branch access synchronized with newly created store
+      const ownerUsers = await tx.merchantUser.findMany({
+        where: { merchantId, OR: [{ role: 'MERCHANT_OWNER' }, { isOwner: true }] },
+        select: { id: true, branchAccess: { select: { id: true }, take: 1 } },
+      });
+      const ownersToGrant = ownerUsers.filter((u) => u.branchAccess.length > 0);
+      if (ownersToGrant.length > 0) {
+        await tx.merchantUserBranchAccess.createMany({
+          data: ownersToGrant.map((u) => ({ merchantUserId: u.id, branchId: b.id })),
+          skipDuplicates: true,
+        });
+      }
 
       await tx.auditLog.create({
         data: {
@@ -100,7 +130,7 @@ export class BranchService {
           action: AuditAction.CREATE as any,
           entityType: 'Branch',
           entityId: b.id,
-          newValues: { code: b.code, name: b.name },
+          newValues: { code: b.code, name: b.name, isMain: b.isMain },
         },
       });
 
@@ -117,15 +147,31 @@ export class BranchService {
       throw new NotFoundException(`Branch ${id} not found.`);
     }
 
+    if (dto.defaultWarehouseId) {
+      const wh = await this.db.warehouse.findFirst({
+        where: { id: dto.defaultWarehouseId, merchantId },
+      });
+      if (!wh) {
+        throw new NotFoundException(`Default warehouse ${dto.defaultWarehouseId} not found.`);
+      }
+    }
+
     const updated = await this.db.$transaction(async (tx) => {
+      if (dto.isMain === true) {
+        await tx.branch.updateMany({
+          where: { merchantId, isMain: true, id: { not: id } },
+          data: { isMain: false },
+        });
+      }
+
       const b = await tx.branch.update({
         where: { id },
         data: {
           ...(dto.name ? { name: dto.name.trim() } : {}),
-          ...(dto.address !== undefined ? { address: dto.address?.trim() } : {}),
-          ...(dto.phone !== undefined ? { phone: dto.phone?.trim() } : {}),
+          ...(dto.address !== undefined ? { address: dto.address?.trim() || null } : {}),
+          ...(dto.phone !== undefined ? { phone: dto.phone?.trim() || null } : {}),
           ...(dto.isMain !== undefined ? { isMain: dto.isMain } : {}),
-          ...(dto.defaultWarehouseId !== undefined ? { defaultWarehouseId: dto.defaultWarehouseId } : {}),
+          ...(dto.defaultWarehouseId !== undefined ? { defaultWarehouseId: dto.defaultWarehouseId || null } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         },
       });

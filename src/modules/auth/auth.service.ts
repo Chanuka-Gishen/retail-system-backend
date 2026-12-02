@@ -604,7 +604,6 @@ export class AuthService {
           'catalog.product.view',
           'inventory.balance.view',
           'inventory.movement.view',
-          'inventory.adjustment.create',
           'inventory.transfer.create',
           'inventory.transfer.receive',
           'purchasing.grn.create',

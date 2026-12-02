@@ -92,7 +92,7 @@ export class GoodsReceivedNoteService {
           include: {
             variant: {
               include: {
-                product: { select: { id: true, code: true, name: true, unit: true } },
+                product: { select: { id: true, code: true, name: true, unit: true, piecesPerCarton: true } },
               },
             },
           },
@@ -165,28 +165,55 @@ export class GoodsReceivedNoteService {
     }
 
     // 4. Validate Variants belong to merchant
-    const variantIds = dto.items.map((i) => i.variantId);
+    const uniqueVariantIds = Array.from(new Set(dto.items.map((i) => i.variantId)));
     const variants = await this.db.productVariant.findMany({
-      where: { id: { in: variantIds }, merchantId },
+      where: { id: { in: uniqueVariantIds }, merchantId },
+      include: { product: { select: { piecesPerCarton: true } } },
     });
-    if (variants.length !== variantIds.length) {
+    if (variants.length !== uniqueVariantIds.length) {
       throw new BadRequestException('One or more product variants were not found.');
     }
+    const variantMap = new Map(variants.map((v) => [v.id, v]));
 
-    // 5. Calculate line totals, subtotal, tax and total amount
+    // 5. Calculate line totals, carton/piece conversions, free qty, subtotal, tax and total amount
     let subtotal = 0;
     let taxAmount = 0;
     const itemsData = dto.items.map((item) => {
-      const acceptedQty = item.acceptedQuantity !== undefined ? Number(item.acceptedQuantity) : Number(item.quantityReceived);
+      const variant = variantMap.get(item.variantId)!;
+      const defaultPcsPerCtn = Math.max(1, variant.piecesPerCarton || variant.product?.piecesPerCarton || 1);
+      const piecesPerCarton = Math.max(1, Number(item.piecesPerCarton || defaultPcsPerCtn));
+      const cartonsReceived = Number(item.cartonsReceived || 0);
+      const loosePiecesReceived = Number(item.loosePiecesReceived || 0);
+      const receiveUnitType =
+        item.receiveUnitType || (cartonsReceived > 0 ? 'CARTONS' : 'PIECES');
+
+      let quantityReceived = Number(item.quantityReceived || 0);
+      if (receiveUnitType === 'CARTONS' && (cartonsReceived > 0 || loosePiecesReceived > 0)) {
+        quantityReceived = Math.round((cartonsReceived * piecesPerCarton + loosePiecesReceived) * 1000) / 1000;
+      } else if (quantityReceived <= 0 && loosePiecesReceived > 0) {
+        quantityReceived = loosePiecesReceived;
+      }
+
       const damagedQty = Number(item.damagedQuantity || 0);
       const rejectedQty = Number(item.rejectedQuantity || 0);
       const freeQty = Number(item.freeQuantity || 0);
+
+      if (quantityReceived <= 0 && freeQty <= 0) {
+        throw new BadRequestException(
+          `Received quantity or free quantity must be greater than zero for SKU "${variant.sku}".`,
+        );
+      }
+
+      const acceptedQty =
+        item.acceptedQuantity !== undefined && item.acceptedQuantity !== null
+          ? Number(item.acceptedQuantity)
+          : Math.max(0, quantityReceived - damagedQty - rejectedQty);
+
       const discount = Number(item.discountAmount || 0);
       const tax = Number(item.taxAmount || 0);
 
-      // Value calculated on accepted + free units
-      const payableQty = acceptedQty;
-      const gross = payableQty * Number(item.unitCost);
+      // Value calculated on payable accepted units only (free units are 0 cost)
+      const gross = acceptedQty * Number(item.unitCost);
       const lineTotal = Math.max(0, gross - discount + tax);
 
       subtotal += lineTotal;
@@ -194,8 +221,12 @@ export class GoodsReceivedNoteService {
 
       return {
         variantId: item.variantId,
+        receiveUnitType,
+        cartonsReceived,
+        piecesPerCarton,
+        loosePiecesReceived: receiveUnitType === 'CARTONS' ? loosePiecesReceived : quantityReceived,
         orderedQuantity: item.orderedQuantity || 0,
-        quantityReceived: item.quantityReceived,
+        quantityReceived,
         acceptedQuantity: acceptedQty,
         damagedQuantity: damagedQty,
         rejectedQuantity: rejectedQty,
@@ -214,11 +245,16 @@ export class GoodsReceivedNoteService {
     const landedCosts = Number(dto.landedCosts ?? 0);
     const totalAmount = subtotal + landedCosts;
 
-    // 6. Generate unique GRN number
-    const count = await this.db.goodsReceivedNote.count({ where: { merchantId } });
+    // 6. Generate unique GRN number safely
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const seq = String(count + 1).padStart(4, '0');
-    const grnNumber = `GRN-${dateStr}-${seq}`;
+    const prefix = `GRN-${dateStr}-`;
+    const latestGrn = await this.db.goodsReceivedNote.findFirst({
+      where: { merchantId, grnNumber: { startsWith: prefix } },
+      orderBy: { grnNumber: 'desc' },
+      select: { grnNumber: true },
+    });
+    const lastSeq = latestGrn ? parseInt(latestGrn.grnNumber.slice(prefix.length), 10) || 0 : 0;
+    const grnNumber = `${prefix}${String(lastSeq + 1).padStart(4, '0')}`;
 
     return this.db.goodsReceivedNote.create({
       data: {
@@ -289,8 +325,10 @@ export class GoodsReceivedNoteService {
 
       for (const item of grn.items) {
         const itemLineTotal = Number(item.lineTotal);
-        // Only accepted items enter physical inventory
-        const stockQty = Number(Number(item.acceptedQuantity) > 0 ? item.acceptedQuantity : item.quantityReceived);
+        // Accepted paid units + any free bonus units enter physical warehouse stock
+        const acceptedPaidQty = Number(item.acceptedQuantity || 0);
+        const freeQty = Number(item.freeQuantity || 0);
+        const stockQty = acceptedPaidQty + freeQty;
 
         if (stockQty <= 0) continue;
 
@@ -419,12 +457,13 @@ export class GoodsReceivedNoteService {
         for (const item of grn.items) {
           const poItem = grn.purchaseOrder.items.find((pi) => pi.variantId === item.variantId);
           if (poItem) {
-            const currentRecv = Number(poItem.quantityReceived);
-            const stockQty = Number(Number(item.acceptedQuantity) > 0 ? item.acceptedQuantity : item.quantityReceived);
-            await tx.purchaseOrderItem.update({
-              where: { id: poItem.id },
-              data: { quantityReceived: currentRecv + stockQty },
-            });
+            const acceptedPaidQty = Number(item.acceptedQuantity || 0);
+            if (acceptedPaidQty > 0) {
+              await tx.purchaseOrderItem.update({
+                where: { id: poItem.id },
+                data: { quantityReceived: { increment: acceptedPaidQty } },
+              });
+            }
           }
         }
 

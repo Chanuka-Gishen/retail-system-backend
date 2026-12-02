@@ -12,8 +12,15 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { PurchaseOrderStatus } from '@prisma/client';
+
+const emptyToUndefined = ({ value }: { value: any }) =>
+  typeof value === 'string' && value.trim() === ''
+    ? undefined
+    : typeof value === 'string'
+    ? value.trim()
+    : value;
 
 export class PurchaseOrderItemDto {
   @ApiProperty({ description: 'Product variant UUID' })
@@ -58,6 +65,7 @@ export class CreatePurchaseOrderDto {
 
   @ApiPropertyOptional({ description: 'Branch UUID' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   branchId?: string;
 
@@ -68,26 +76,31 @@ export class CreatePurchaseOrderDto {
 
   @ApiPropertyOptional({ description: 'Purchase requisition UUID if converting' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   requisitionId?: string;
 
   @ApiPropertyOptional({ description: 'Expected delivery date ISO string', example: '2026-12-01T00:00:00.000Z' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   expectedDate?: string;
 
   @ApiPropertyOptional({ example: 'Net 30 Days' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   paymentTerms?: string;
 
   @ApiPropertyOptional({ example: 'LKR', default: 'LKR' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   currency?: string = 'LKR';
 
   @ApiPropertyOptional({ example: 'REF-2026-001' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   referenceNumber?: string;
 
@@ -192,21 +205,25 @@ export class RejectPurchaseOrderDto {
 export class ListPurchaseOrdersQueryDto {
   @ApiPropertyOptional({ description: 'Filter by supplier UUID' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   supplierId?: string;
 
   @ApiPropertyOptional({ description: 'Filter by warehouse UUID' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   warehouseId?: string;
 
   @ApiPropertyOptional({ description: 'Filter by branch UUID' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   branchId?: string;
 
   @ApiPropertyOptional({ enum: PurchaseOrderStatus, description: 'Filter by PO status' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsEnum(PurchaseOrderStatus)
   status?: PurchaseOrderStatus;
 

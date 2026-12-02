@@ -14,6 +14,7 @@ import { WarehouseService } from '../services/warehouse.service';
 import { CreateWarehouseDto, UpdateWarehouseDto } from '../dto/warehouse.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { MerchantOwnerGuard } from '../../../common/guards/merchant-owner.guard';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
@@ -40,8 +41,9 @@ export class WarehouseController {
   }
 
   @Post()
+  @UseGuards(MerchantOwnerGuard)
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create new inventory warehouse (verifies plan maxWarehouses limit)' })
+  @ApiOperation({ summary: 'Create new inventory warehouse (Merchant Owner / Super Admin only, verifies plan maxWarehouses limit)' })
   async createWarehouse(
     @Body() dto: CreateWarehouseDto,
     @CurrentUser() user: AuthenticatedUserContext,
@@ -50,7 +52,8 @@ export class WarehouseController {
   }
 
   @Put(':id')
-  @ApiOperation({ summary: 'Update warehouse information' })
+  @UseGuards(MerchantOwnerGuard)
+  @ApiOperation({ summary: 'Update warehouse information (Merchant Owner / Super Admin only)' })
   async updateWarehouse(
     @Param('id') id: string,
     @Body() dto: UpdateWarehouseDto,

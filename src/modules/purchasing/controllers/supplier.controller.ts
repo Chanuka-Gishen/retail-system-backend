@@ -25,6 +25,7 @@ import {
 } from '../dto/supplier.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { MerchantOwnerGuard } from '../../../common/guards/merchant-owner.guard';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
@@ -52,8 +53,9 @@ export class SupplierController {
   }
 
   @Post('categories')
+  @UseGuards(MerchantOwnerGuard)
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create supplier category' })
+  @ApiOperation({ summary: 'Create supplier category (Merchant Owner only)' })
   async createCategory(
     @Body() dto: CreateSupplierCategoryDto,
     @CurrentUser() user: AuthenticatedUserContext,
@@ -62,7 +64,8 @@ export class SupplierController {
   }
 
   @Put('categories/:id')
-  @ApiOperation({ summary: 'Update supplier category' })
+  @UseGuards(MerchantOwnerGuard)
+  @ApiOperation({ summary: 'Update supplier category (Merchant Owner only)' })
   async updateCategory(
     @Param('id') id: string,
     @Body() dto: UpdateSupplierCategoryDto,
@@ -103,7 +106,8 @@ export class SupplierController {
   }
 
   @Put(':id')
-  @ApiOperation({ summary: 'Update supplier details' })
+  @UseGuards(MerchantOwnerGuard)
+  @ApiOperation({ summary: 'Update supplier details (Merchant Owner only)' })
   @ApiResponse({ status: 200, description: 'Supplier updated' })
   async updateSupplier(
     @Param('id') id: string,
@@ -114,7 +118,8 @@ export class SupplierController {
   }
 
   @Put(':id/status')
-  @ApiOperation({ summary: 'Update supplier status (Active, Inactive, Suspended, Blacklisted)' })
+  @UseGuards(MerchantOwnerGuard)
+  @ApiOperation({ summary: 'Update supplier status (Merchant Owner only)' })
   async updateSupplierStatus(
     @Param('id') id: string,
     @Body() dto: UpdateSupplierStatusDto,
@@ -135,7 +140,8 @@ export class SupplierController {
   }
 
   @Put(':id/contacts/:contactId')
-  @ApiOperation({ summary: 'Update supplier contact' })
+  @UseGuards(MerchantOwnerGuard)
+  @ApiOperation({ summary: 'Update supplier contact (Merchant Owner only)' })
   async updateContact(
     @Param('id') supplierId: string,
     @Param('contactId') contactId: string,
@@ -146,7 +152,8 @@ export class SupplierController {
   }
 
   @Delete(':id/contacts/:contactId')
-  @ApiOperation({ summary: 'Remove contact from supplier' })
+  @UseGuards(MerchantOwnerGuard)
+  @ApiOperation({ summary: 'Remove contact from supplier (Merchant Owner only)' })
   async deleteContact(
     @Param('id') supplierId: string,
     @Param('contactId') contactId: string,

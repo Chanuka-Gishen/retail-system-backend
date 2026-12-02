@@ -63,19 +63,19 @@ export const SYSTEM_PERMISSIONS: PermissionDefinition[] = [
 
   // Catalog & Inventory
   {
-    category: 'Catalog & Products',
+    category: 'Catalog & Items',
     code: 'catalog.product.view',
-    name: 'View Product Catalog',
-    description: 'Browse SKU catalog, categories, barcodes, and master pricing',
+    name: 'View Item Catalog',
+    description: 'Browse item SKU catalog, categories, barcodes, and master pricing',
   },
   {
-    category: 'Catalog & Products',
+    category: 'Catalog & Items',
     code: 'catalog.product.manage',
-    name: 'Create & Edit Products',
-    description: 'Add new SKUs, modify product descriptions, unit barcodes, and categories',
+    name: 'Create & Edit Items',
+    description: 'Add new item SKUs, modify descriptions, unit barcodes, and carton sizes',
   },
   {
-    category: 'Catalog & Products',
+    category: 'Catalog & Items',
     code: 'catalog.pricing.manage',
     name: 'Manage Selling Prices & Tax',
     description: 'Change selling prices, cost prices, and tax profiles',
@@ -95,8 +95,8 @@ export const SYSTEM_PERMISSIONS: PermissionDefinition[] = [
   {
     category: 'Inventory & Warehouses',
     code: 'inventory.adjustment.create',
-    name: 'Physical Stock Adjustments',
-    description: 'Reconcile shrinkage, stock takes, and manual inventory adjustments',
+    name: 'Physical Stock Adjustments (Owner / Super Admin Only)',
+    description: 'Restricted to Super Admin and Merchant Owner: reconcile shrinkage and manual stock adjustments',
   },
   {
     category: 'Inventory & Warehouses',

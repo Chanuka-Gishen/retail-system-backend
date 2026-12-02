@@ -12,8 +12,15 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { PurchaseRequisitionStatus } from '@prisma/client';
+
+const emptyToUndefined = ({ value }: { value: any }) =>
+  typeof value === 'string' && value.trim() === ''
+    ? undefined
+    : typeof value === 'string'
+    ? value.trim()
+    : value;
 
 export class PurchaseRequisitionItemDto {
   @ApiProperty({ description: 'Product variant UUID' })
@@ -41,6 +48,7 @@ export class PurchaseRequisitionItemDto {
 export class CreatePurchaseRequisitionDto {
   @ApiPropertyOptional({ description: 'Requesting branch UUID' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   branchId?: string;
 
@@ -51,11 +59,13 @@ export class CreatePurchaseRequisitionDto {
 
   @ApiPropertyOptional({ description: 'Preferred supplier UUID' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   supplierId?: string;
 
   @ApiPropertyOptional({ example: '2026-11-20T00:00:00.000Z' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   requiredDate?: string;
 
@@ -130,16 +140,19 @@ export class ConvertRequisitionToPODto {
 export class ListPurchaseRequisitionsQueryDto {
   @ApiPropertyOptional({ description: 'Filter by warehouse UUID' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   warehouseId?: string;
 
   @ApiPropertyOptional({ description: 'Filter by branch UUID' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   branchId?: string;
 
   @ApiPropertyOptional({ enum: PurchaseRequisitionStatus })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsEnum(PurchaseRequisitionStatus)
   status?: PurchaseRequisitionStatus;
 

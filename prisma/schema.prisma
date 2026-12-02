@@ -717,9 +717,10 @@ model Product {
   code         String   @db.VarChar(50)
   name         String   @db.VarChar(255)
   description  String?  @db.Text
-  hasVariants  Boolean  @default(false) @map("has_variants")
-  unit         String   @default("PCS") @db.VarChar(20)
-  imageUrl     String?  @map("image_url") @db.VarChar(500)
+  hasVariants     Boolean  @default(false) @map("has_variants")
+  unit            String   @default("PCS") @db.VarChar(20)
+  piecesPerCarton Int      @default(1) @map("pieces_per_carton")
+  imageUrl        String?  @map("image_url") @db.VarChar(500)
   isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
@@ -748,6 +749,7 @@ model ProductVariant {
   minSellingPrice    Decimal? @map("min_selling_price") @db.Decimal(12, 2)
   discountPercentage Decimal  @default(0) @map("discount_percentage") @db.Decimal(5, 2)
   discountAmount     Decimal  @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  piecesPerCarton    Int      @default(1) @map("pieces_per_carton")
   reorderPoint       Int      @default(10) @map("reorder_point")
   isActive           Boolean  @default(true) @map("is_active")
   createdAt          DateTime @default(now()) @map("created_at")
@@ -1327,12 +1329,16 @@ model GoodsReceivedNote {
 }
 
 model GoodsReceivedNoteItem {
-  id                String    @id @default(uuid()) @db.Uuid
-  grnId             String    @map("grn_id") @db.Uuid
-  variantId         String    @map("variant_id") @db.Uuid
-  orderedQuantity   Decimal   @default(0) @map("ordered_quantity") @db.Decimal(12, 3)
-  quantityReceived  Decimal   @map("quantity_received") @db.Decimal(12, 3)
-  acceptedQuantity  Decimal   @default(0) @map("accepted_quantity") @db.Decimal(12, 3)
+  id                  String    @id @default(uuid()) @db.Uuid
+  grnId               String    @map("grn_id") @db.Uuid
+  variantId           String    @map("variant_id") @db.Uuid
+  receiveUnitType     String    @default("PIECES") @map("receive_unit_type") @db.VarChar(20)
+  cartonsReceived     Decimal   @default(0) @map("cartons_received") @db.Decimal(12, 3)
+  piecesPerCarton     Int       @default(1) @map("pieces_per_carton")
+  loosePiecesReceived Decimal   @default(0) @map("loose_pieces_received") @db.Decimal(12, 3)
+  orderedQuantity     Decimal   @default(0) @map("ordered_quantity") @db.Decimal(12, 3)
+  quantityReceived    Decimal   @map("quantity_received") @db.Decimal(12, 3)
+  acceptedQuantity    Decimal   @default(0) @map("accepted_quantity") @db.Decimal(12, 3)
   damagedQuantity   Decimal   @default(0) @map("damaged_quantity") @db.Decimal(12, 3)
   rejectedQuantity  Decimal   @default(0) @map("rejected_quantity") @db.Decimal(12, 3)
   freeQuantity      Decimal   @default(0) @map("free_quantity") @db.Decimal(12, 3)

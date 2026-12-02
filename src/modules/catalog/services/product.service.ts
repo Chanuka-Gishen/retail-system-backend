@@ -64,6 +64,7 @@ export class ProductService {
               minSellingPrice: true,
               discountPercentage: true,
               discountAmount: true,
+              piecesPerCarton: true,
               batches: {
                 where: { isActive: true, quantityOnHand: { gt: 0 } },
                 select: {
@@ -175,6 +176,7 @@ export class ProductService {
           brandId: dto.brandId,
           taxProfileId: dto.taxProfileId,
           unit: dto.unit || 'PCS',
+          piecesPerCarton: dto.piecesPerCarton ?? 1,
           imageUrl: dto.imageUrl,
           hasVariants: dto.hasVariants ?? false,
           isActive: true,
@@ -199,6 +201,7 @@ export class ProductService {
             minSellingPrice: dto.minSellingPrice,
             discountPercentage: dto.discountPercentage ?? 0,
             discountAmount: dto.discountAmount ?? 0,
+            piecesPerCarton: dto.piecesPerCarton ?? 1,
             reorderPoint: dto.reorderPoint ?? 10,
             isActive: true,
           },
@@ -224,6 +227,7 @@ export class ProductService {
               minSellingPrice: variantItem.minSellingPrice,
               discountPercentage: variantItem.discountPercentage ?? 0,
               discountAmount: variantItem.discountAmount ?? 0,
+              piecesPerCarton: variantItem.piecesPerCarton ?? dto.piecesPerCarton ?? 1,
               reorderPoint: variantItem.reorderPoint ?? 10,
               isActive: true,
             },
@@ -300,15 +304,23 @@ export class ProductService {
         where: { id },
         data: {
           ...(dto.name ? { name: dto.name.trim() } : {}),
-          ...(dto.description !== undefined ? { description: dto.description?.trim() } : {}),
-          ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
-          ...(dto.brandId !== undefined ? { brandId: dto.brandId } : {}),
-          ...(dto.taxProfileId !== undefined ? { taxProfileId: dto.taxProfileId } : {}),
+          ...(dto.description !== undefined ? { description: dto.description ? dto.description.trim() : null } : {}),
+          ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId || null } : {}),
+          ...(dto.brandId !== undefined ? { brandId: dto.brandId || null } : {}),
+          ...(dto.taxProfileId !== undefined ? { taxProfileId: dto.taxProfileId || null } : {}),
           ...(dto.unit !== undefined ? { unit: dto.unit } : {}),
-          ...(dto.imageUrl !== undefined ? { imageUrl: dto.imageUrl } : {}),
+          ...(dto.piecesPerCarton !== undefined ? { piecesPerCarton: dto.piecesPerCarton } : {}),
+          ...(dto.imageUrl !== undefined ? { imageUrl: dto.imageUrl || null } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         },
       });
+
+      if (dto.piecesPerCarton !== undefined && !product.hasVariants) {
+        await tx.productVariant.updateMany({
+          where: { productId: id, merchantId },
+          data: { piecesPerCarton: dto.piecesPerCarton },
+        });
+      }
 
       await tx.auditLog.create({
         data: {
@@ -372,6 +384,7 @@ export class ProductService {
           minSellingPrice: dto.minSellingPrice,
           discountPercentage: dto.discountPercentage ?? 0,
           discountAmount: dto.discountAmount ?? 0,
+          piecesPerCarton: dto.piecesPerCarton ?? product.piecesPerCarton ?? 1,
           reorderPoint: dto.reorderPoint ?? 10,
           isActive: true,
         },
@@ -441,6 +454,7 @@ export class ProductService {
           ...(dto.minSellingPrice !== undefined ? { minSellingPrice: dto.minSellingPrice } : {}),
           ...(dto.discountPercentage !== undefined ? { discountPercentage: dto.discountPercentage } : {}),
           ...(dto.discountAmount !== undefined ? { discountAmount: dto.discountAmount } : {}),
+          ...(dto.piecesPerCarton !== undefined ? { piecesPerCarton: dto.piecesPerCarton } : {}),
           ...(dto.reorderPoint !== undefined ? { reorderPoint: dto.reorderPoint } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         },
@@ -464,6 +478,59 @@ export class ProductService {
     return updated;
   }
 
+  async listVariants(merchantId: string, query: ListProductsQueryDto) {
+    const { search, isActive, page = 1, limit = 100 } = query;
+    const skip = (page - 1) * limit;
+
+    const where: any = { merchantId };
+    if (isActive !== undefined) where.isActive = isActive;
+    if (search) {
+      where.OR = [
+        { sku: { contains: search, mode: 'insensitive' } },
+        { barcode: { contains: search, mode: 'insensitive' } },
+        { variantName: { contains: search, mode: 'insensitive' } },
+        { product: { name: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [total, variants] = await Promise.all([
+      this.db.productVariant.count({ where }),
+      this.db.productVariant.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { variantName: 'asc' },
+        include: {
+          product: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              unit: true,
+              piecesPerCarton: true,
+              category: { select: { id: true, name: true } },
+            },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      items: variants.map((v) => ({
+        ...v,
+        productName: v.product?.name,
+        unit: v.product?.unit || 'PCS',
+        piecesPerCarton: v.piecesPerCarton || v.product?.piecesPerCarton || 1,
+      })),
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit) || 1,
+      },
+    };
+  }
+
   // Optimized Catalog Snapshot for POS Offline Cache (IndexedDB)
   async getCatalogSnapshot(merchantId: string) {
     const [categories, taxProfiles, products] = await Promise.all([
@@ -482,6 +549,7 @@ export class ProductService {
           code: true,
           name: true,
           unit: true,
+          piecesPerCarton: true,
           categoryId: true,
           taxProfileId: true,
           variants: {
@@ -497,6 +565,7 @@ export class ProductService {
               minSellingPrice: true,
               discountPercentage: true,
               discountAmount: true,
+              piecesPerCarton: true,
               batches: {
                 where: { isActive: true, quantityOnHand: { gt: 0 } },
                 select: {

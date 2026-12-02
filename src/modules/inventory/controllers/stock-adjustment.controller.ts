@@ -15,6 +15,7 @@ import { CreateStockAdjustmentDto } from '../dto/stock-adjustment.dto';
 import { ListAdjustmentsQueryDto } from '../dto/inventory-query.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { MerchantOwnerGuard } from '../../../common/guards/merchant-owner.guard';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
@@ -46,11 +47,13 @@ export class StockAdjustmentController {
   }
 
   @Post()
+  @UseGuards(MerchantOwnerGuard)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
-    summary: 'Create and apply stock adjustment (atomically updates stock balances and ledger)',
+    summary: 'Create and apply stock adjustment (Super Admin / Merchant Owner only)',
   })
   @ApiResponse({ status: 201, description: 'Adjustment created and applied' })
+  @ApiResponse({ status: 403, description: 'Only Super Admin or Merchant Owner can adjust stock' })
   async createAdjustment(
     @Body() dto: CreateStockAdjustmentDto,
     @CurrentUser() user: AuthenticatedUserContext,

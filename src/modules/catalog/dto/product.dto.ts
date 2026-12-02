@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsBoolean,
+  IsInt,
   IsNumber,
   IsObject,
   IsOptional,
@@ -11,7 +12,13 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
+
+const emptyToUndefined = ({ value }: { value: any }) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : typeof value === 'string' ? value.trim() : value;
+
+const emptyToNull = ({ value }: { value: any }) =>
+  typeof value === 'string' && value.trim() === '' ? null : typeof value === 'string' ? value.trim() : value;
 
 export class CreateVariantItemDto {
   @ApiProperty({ example: 'PRD-COFFEE-MUG-BLU' })
@@ -67,6 +74,12 @@ export class CreateVariantItemDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   discountAmount?: number;
+
+  @ApiPropertyOptional({ example: 12, description: 'Number of pieces per carton', default: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  piecesPerCarton?: number;
 }
 
 export class CreateProductDto {
@@ -87,16 +100,19 @@ export class CreateProductDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   categoryId?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   brandId?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   taxProfileId?: string;
 
@@ -105,8 +121,15 @@ export class CreateProductDto {
   @IsString()
   unit?: string;
 
+  @ApiPropertyOptional({ example: 12, description: 'Pieces per carton for wholesale/GRN conversion', default: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  piecesPerCarton?: number;
+
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   imageUrl?: string;
 
@@ -169,38 +192,50 @@ export class CreateProductDto {
 export class UpdateProductDto {
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   name?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(emptyToNull)
   @IsString()
-  description?: string;
+  description?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(emptyToNull)
   @IsUUID('4')
-  categoryId?: string;
+  categoryId?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(emptyToNull)
   @IsUUID('4')
-  brandId?: string;
+  brandId?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(emptyToNull)
   @IsUUID('4')
-  taxProfileId?: string;
+  taxProfileId?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   unit?: string;
 
+  @ApiPropertyOptional({ example: 12, description: 'Pieces per carton' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  piecesPerCarton?: number;
+
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(emptyToNull)
   @IsString()
-  imageUrl?: string;
+  imageUrl?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -254,6 +289,12 @@ export class UpdateVariantDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   discountAmount?: number;
+
+  @ApiPropertyOptional({ example: 12, description: 'Pieces per carton' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  piecesPerCarton?: number;
 
   @ApiPropertyOptional()
   @IsOptional()

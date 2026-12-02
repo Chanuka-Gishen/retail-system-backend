@@ -368,39 +368,55 @@ export class SupplierService {
       throw new NotFoundException(`Supplier ${id} not found.`);
     }
 
+    const nextCode = dto.code ? dto.code.trim().toUpperCase() : undefined;
+    if (nextCode && nextCode !== existing.code) {
+      const codeTaken = await this.db.supplier.findUnique({
+        where: {
+          merchantId_code: {
+            merchantId,
+            code: nextCode,
+          },
+        },
+      });
+      if (codeTaken && codeTaken.id !== id) {
+        throw new ConflictException(`Supplier with code "${nextCode}" already exists.`);
+      }
+    }
+
     return this.db.supplier.update({
       where: { id },
       data: {
+        ...(nextCode && { code: nextCode }),
         ...(dto.name && { name: dto.name.trim() }),
-        ...(dto.businessRegNumber !== undefined && { businessRegNumber: dto.businessRegNumber?.trim() }),
+        ...(dto.businessRegNumber !== undefined && { businessRegNumber: dto.businessRegNumber }),
         ...(dto.supplierType && { supplierType: dto.supplierType }),
         ...(dto.categoryId !== undefined && { categoryId: dto.categoryId }),
         ...(dto.status && {
           status: dto.status,
           isActive: dto.status === SupplierStatus.ACTIVE,
         }),
-        ...(dto.contactPerson !== undefined && { contactPerson: dto.contactPerson?.trim() }),
-        ...(dto.email !== undefined && { email: dto.email?.trim().toLowerCase() }),
-        ...(dto.phone !== undefined && { phone: dto.phone?.trim() }),
-        ...(dto.phoneSecondary !== undefined && { phoneSecondary: dto.phoneSecondary?.trim() }),
-        ...(dto.website !== undefined && { website: dto.website?.trim() }),
-        ...(dto.address !== undefined && { address: dto.address?.trim() }),
-        ...(dto.city !== undefined && { city: dto.city?.trim() }),
-        ...(dto.district !== undefined && { district: dto.district?.trim() }),
-        ...(dto.country !== undefined && { country: dto.country?.trim() }),
-        ...(dto.billingAddress !== undefined && { billingAddress: dto.billingAddress?.trim() }),
-        ...(dto.deliveryAddress !== undefined && { deliveryAddress: dto.deliveryAddress?.trim() }),
-        ...(dto.taxNumber !== undefined && { taxNumber: dto.taxNumber?.trim() }),
+        ...(dto.contactPerson !== undefined && { contactPerson: dto.contactPerson }),
+        ...(dto.email !== undefined && { email: dto.email ? dto.email.toLowerCase() : null }),
+        ...(dto.phone !== undefined && { phone: dto.phone }),
+        ...(dto.phoneSecondary !== undefined && { phoneSecondary: dto.phoneSecondary }),
+        ...(dto.website !== undefined && { website: dto.website }),
+        ...(dto.address !== undefined && { address: dto.address }),
+        ...(dto.city !== undefined && { city: dto.city }),
+        ...(dto.district !== undefined && { district: dto.district }),
+        ...(dto.country !== undefined && { country: dto.country }),
+        ...(dto.billingAddress !== undefined && { billingAddress: dto.billingAddress }),
+        ...(dto.deliveryAddress !== undefined && { deliveryAddress: dto.deliveryAddress }),
+        ...(dto.taxNumber !== undefined && { taxNumber: dto.taxNumber }),
         ...(dto.creditDays !== undefined && { creditDays: dto.creditDays }),
         ...(dto.creditLimit !== undefined && { creditLimit: dto.creditLimit }),
         ...(dto.preferredPaymentMethod !== undefined && { preferredPaymentMethod: dto.preferredPaymentMethod }),
         ...(dto.defaultCurrency !== undefined && { defaultCurrency: dto.defaultCurrency }),
-        ...(dto.bankName !== undefined && { bankName: dto.bankName?.trim() }),
-        ...(dto.bankBranch !== undefined && { bankBranch: dto.bankBranch?.trim() }),
-        ...(dto.bankAccountName !== undefined && { bankAccountName: dto.bankAccountName?.trim() }),
-        ...(dto.bankAccountNumber !== undefined && { bankAccountNumber: dto.bankAccountNumber?.trim() }),
-        ...(dto.notes !== undefined && { notes: dto.notes?.trim() }),
-        ...(dto.internalRemarks !== undefined && { internalRemarks: dto.internalRemarks?.trim() }),
+        ...(dto.bankName !== undefined && { bankName: dto.bankName }),
+        ...(dto.bankBranch !== undefined && { bankBranch: dto.bankBranch }),
+        ...(dto.bankAccountName !== undefined && { bankAccountName: dto.bankAccountName }),
+        ...(dto.bankAccountNumber !== undefined && { bankAccountNumber: dto.bankAccountNumber }),
+        ...(dto.notes !== undefined && { notes: dto.notes }),
+        ...(dto.internalRemarks !== undefined && { internalRemarks: dto.internalRemarks }),
         ...(dto.isActive !== undefined && { isActive: dto.isActive }),
       },
     });
@@ -552,11 +568,27 @@ export class SupplierService {
       throw new NotFoundException(`Supplier category ${id} not found.`);
     }
 
+    const nextCode = dto.code ? dto.code.trim().toUpperCase() : undefined;
+    if (nextCode && nextCode !== existing.code) {
+      const codeTaken = await this.db.supplierCategory.findUnique({
+        where: {
+          merchantId_code: {
+            merchantId,
+            code: nextCode,
+          },
+        },
+      });
+      if (codeTaken && codeTaken.id !== id) {
+        throw new ConflictException(`Category with code "${nextCode}" already exists.`);
+      }
+    }
+
     return this.db.supplierCategory.update({
       where: { id },
       data: {
+        ...(nextCode && { code: nextCode }),
         ...(dto.name && { name: dto.name.trim() }),
-        ...(dto.description !== undefined && { description: dto.description?.trim() }),
+        ...(dto.description !== undefined && { description: dto.description }),
         ...(dto.isActive !== undefined && { isActive: dto.isActive }),
       },
     });

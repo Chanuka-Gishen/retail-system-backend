@@ -110,11 +110,16 @@ export class PurchaseRequisitionService {
       throw new NotFoundException(`Warehouse ${dto.warehouseId} not found.`);
     }
 
-    // 2. Generate Requisition Number
-    const count = await this.db.purchaseRequisition.count({ where: { merchantId } });
+    // 2. Generate Requisition Number safely
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const seq = String(count + 1).padStart(4, '0');
-    const requisitionNo = `PR-${dateStr}-${seq}`;
+    const prefix = `PR-${dateStr}-`;
+    const latestPr = await this.db.purchaseRequisition.findFirst({
+      where: { merchantId, requisitionNo: { startsWith: prefix } },
+      orderBy: { requisitionNo: 'desc' },
+      select: { requisitionNo: true },
+    });
+    const lastPrSeq = latestPr ? parseInt(latestPr.requisitionNo.slice(prefix.length), 10) || 0 : 0;
+    const requisitionNo = `${prefix}${String(lastPrSeq + 1).padStart(4, '0')}`;
 
     // 3. Process line items & get current stock
     let totalEstimated = 0;
@@ -285,11 +290,16 @@ export class PurchaseRequisitionService {
     }
 
     return this.db.$transaction(async (tx) => {
-      // 1. Generate PO Number
-      const poCount = await tx.purchaseOrder.count({ where: { merchantId } });
+      // 1. Generate PO Number safely
       const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const seq = String(poCount + 1).padStart(4, '0');
-      const poNumber = `PO-${dateStr}-${seq}`;
+      const prefix = `PO-${dateStr}-`;
+      const latestPo = await tx.purchaseOrder.findFirst({
+        where: { merchantId, poNumber: { startsWith: prefix } },
+        orderBy: { poNumber: 'desc' },
+        select: { poNumber: true },
+      });
+      const lastSeq = latestPo ? parseInt(latestPo.poNumber.slice(prefix.length), 10) || 0 : 0;
+      const poNumber = `${prefix}${String(lastSeq + 1).padStart(4, '0')}`;
 
       // 2. Prepare PO Items from approved requisition items
       const poItems = [];

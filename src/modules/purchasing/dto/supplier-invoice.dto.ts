@@ -12,8 +12,15 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { SupplierInvoiceStatus } from '@prisma/client';
+
+const emptyToUndefined = ({ value }: { value: any }) =>
+  typeof value === 'string' && value.trim() === ''
+    ? undefined
+    : typeof value === 'string'
+    ? value.trim()
+    : value;
 
 export class SupplierInvoiceItemDto {
   @ApiProperty({ description: 'Product variant UUID' })
@@ -52,11 +59,13 @@ export class CreateSupplierInvoiceDto {
 
   @ApiPropertyOptional({ description: 'Purchase Order UUID' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   purchaseOrderId?: string;
 
   @ApiPropertyOptional({ description: 'GRN UUID' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsUUID('4')
   grnId?: string;
 
