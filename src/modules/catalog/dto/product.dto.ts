@@ -83,10 +83,12 @@ export class CreateVariantItemDto {
 }
 
 export class CreateProductDto {
-  @ApiProperty({ example: 'PRD-COFFEE-MUG' })
+  @ApiPropertyOptional({ example: 'ITM-0001', description: 'Item code / SKU (auto-generated if left blank)' })
+  @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   @MinLength(2)
-  code!: string;
+  code?: string;
 
   @ApiProperty({ example: 'Premium Ceramic Coffee Mug' })
   @IsString()

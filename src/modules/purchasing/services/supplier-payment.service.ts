@@ -121,11 +121,19 @@ export class SupplierPaymentService {
     const unallocatedAmount = Math.max(0, paymentAmount - totalAllocated);
 
     return this.db.$transaction(async (tx) => {
-      // 1. Generate payment number
-      const count = await tx.supplierPayment.count({ where: { merchantId } });
+      // 1. Generate collision-safe payment number
       const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const seq = String(count + 1).padStart(4, '0');
-      const paymentNumber = `SP-${dateStr}-${seq}`;
+      let seq = (await tx.supplierPayment.count({ where: { merchantId } })) + 1;
+      let paymentNumber = `SP-${dateStr}-${String(seq).padStart(4, '0')}`;
+      while (
+        await tx.supplierPayment.findUnique({
+          where: { merchantId_paymentNumber: { merchantId, paymentNumber } },
+          select: { id: true },
+        })
+      ) {
+        seq++;
+        paymentNumber = `SP-${dateStr}-${String(seq).padStart(4, '0')}`;
+      }
 
       // 2. Create Payment record
       const payment = await tx.supplierPayment.create({
@@ -158,10 +166,17 @@ export class SupplierPaymentService {
           }
 
           const allocAmount = Number(alloc.allocatedAmount);
+          const currentBalance = Number(invoice.balanceAmount);
+          if (allocAmount > currentBalance + 0.01) {
+            throw new BadRequestException(
+              `Allocated amount (${allocAmount}) exceeds remaining balance (${currentBalance.toFixed(2)}) for invoice ${invoice.invoiceNumber}.`,
+            );
+          }
+
           const currentPaid = Number(invoice.paidAmount);
-          const newPaid = currentPaid + allocAmount;
+          const newPaid = Math.round((currentPaid + allocAmount) * 100) / 100;
           const invoiceTotal = Number(invoice.totalAmount);
-          const newBalance = Math.max(0, invoiceTotal - newPaid);
+          const newBalance = Math.max(0, Math.round((invoiceTotal - newPaid) * 100) / 100);
 
           await tx.supplierPaymentAllocation.create({
             data: {
@@ -177,7 +192,7 @@ export class SupplierPaymentService {
               paidAmount: newPaid,
               balanceAmount: newBalance,
               status:
-                newBalance === 0
+                newBalance <= 0.009
                   ? SupplierInvoiceStatus.FULLY_PAID
                   : SupplierInvoiceStatus.PARTIALLY_PAID,
             },

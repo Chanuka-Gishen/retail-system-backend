@@ -126,6 +126,26 @@ export class ProductService {
     return product;
   }
 
+  private async generateUniqueItemCode(merchantId: string): Promise<string> {
+    let seq = (await this.db.product.count({ where: { merchantId } })) + 1;
+    while (seq < 100000) {
+      const candidate = `ITM-${String(seq).padStart(4, '0')}`;
+      const [prodConflict, varConflict] = await Promise.all([
+        this.db.product.findUnique({
+          where: { merchantId_code: { merchantId, code: candidate } },
+          select: { id: true },
+        }),
+        this.db.productVariant.findUnique({
+          where: { merchantId_sku: { merchantId, sku: candidate } },
+          select: { id: true },
+        }),
+      ]);
+      if (!prodConflict && !varConflict) return candidate;
+      seq++;
+    }
+    return `ITM-${Date.now().toString().slice(-6)}`;
+  }
+
   async createProduct(merchantId: string, dto: CreateProductDto, actorId: string) {
     // 1. Check Subscription Plan maxProducts Limit
     const activeSub = await this.db.merchantSubscription.findFirst({
@@ -143,18 +163,22 @@ export class ProductService {
       }
     }
 
+    const itemCode = dto.code?.trim()
+      ? dto.code.trim().toUpperCase()
+      : await this.generateUniqueItemCode(merchantId);
+
     // 2. Validate Unique Product Code
     const existing = await this.db.product.findUnique({
       where: {
         merchantId_code: {
           merchantId,
-          code: dto.code.trim().toUpperCase(),
+          code: itemCode,
         },
       },
     });
 
     if (existing) {
-      throw new ConflictException(`Product with code ${dto.code} already exists.`);
+      throw new ConflictException(`Product with code ${itemCode} already exists.`);
     }
 
     // 3. Find all active warehouses for this merchant (for initializing stock balance records)
@@ -169,7 +193,7 @@ export class ProductService {
       const p = await tx.product.create({
         data: {
           merchantId,
-          code: dto.code.trim().toUpperCase(),
+          code: itemCode,
           name: dto.name.trim(),
           description: dto.description?.trim(),
           categoryId: dto.categoryId,
@@ -188,7 +212,7 @@ export class ProductService {
 
       if (!dto.hasVariants) {
         // Single default variant
-        const defaultSku = dto.code.trim().toUpperCase();
+        const defaultSku = itemCode;
         const v = await tx.productVariant.create({
           data: {
             productId: p.id,

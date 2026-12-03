@@ -11,8 +11,11 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { SupplierPaymentMethod } from '@prisma/client';
+
+const emptyToUndefined = ({ value }: { value: any }) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : typeof value === 'string' ? value.trim() : value;
 
 export class InvoicePaymentAllocationDto {
   @ApiProperty({ description: 'Supplier Invoice UUID' })
@@ -39,6 +42,7 @@ export class ChequeDetailsDto {
 
   @ApiPropertyOptional({ example: 'Peliyagoda' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   branchName?: string;
 
@@ -66,6 +70,7 @@ export class CreateSupplierPaymentDto {
 
   @ApiPropertyOptional({ example: '2026-11-10T00:00:00.000Z' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   paymentDate?: string;
 
@@ -80,21 +85,25 @@ export class CreateSupplierPaymentDto {
 
   @ApiPropertyOptional({ example: 'TXN-998811' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   referenceNumber?: string;
 
   @ApiPropertyOptional({ example: 'Sampath Bank' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   bankName?: string;
 
   @ApiPropertyOptional({ example: '00192837465' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   bankAccountNumber?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   notes?: string;
 

@@ -53,18 +53,36 @@ export class CategoryService {
     return category;
   }
 
+  private async generateUniqueCategoryCode(merchantId: string): Promise<string> {
+    let seq = (await this.db.category.count({ where: { merchantId } })) + 1;
+    while (seq < 100000) {
+      const candidate = `CAT-${String(seq).padStart(4, '0')}`;
+      const conflict = await this.db.category.findUnique({
+        where: { merchantId_code: { merchantId, code: candidate } },
+        select: { id: true },
+      });
+      if (!conflict) return candidate;
+      seq++;
+    }
+    return `CAT-${Date.now().toString().slice(-6)}`;
+  }
+
   async createCategory(merchantId: string, dto: CreateCategoryDto, actorId: string) {
+    const code = dto.code?.trim()
+      ? dto.code.trim().toUpperCase()
+      : await this.generateUniqueCategoryCode(merchantId);
+
     const existing = await this.db.category.findUnique({
       where: {
         merchantId_code: {
           merchantId,
-          code: dto.code.trim().toUpperCase(),
+          code,
         },
       },
     });
 
     if (existing) {
-      throw new ConflictException(`Category with code ${dto.code} already exists.`);
+      throw new ConflictException(`Category with code ${code} already exists.`);
     }
 
     if (dto.parentId) {
@@ -80,7 +98,7 @@ export class CategoryService {
       const c = await tx.category.create({
         data: {
           merchantId,
-          code: dto.code.trim().toUpperCase(),
+          code,
           name: dto.name.trim(),
           description: dto.description?.trim(),
           parentId: dto.parentId,

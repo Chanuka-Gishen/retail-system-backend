@@ -41,7 +41,7 @@ export class CustomerService {
         code,
         name: dto.name.trim(),
         email: dto.email?.trim() || null,
-        phone: dto.phone?.trim() || null,
+        phone: dto.phone.trim(),
         taxNumber: dto.taxNumber?.trim() || null,
         creditLimit: dto.creditLimit ?? 0,
         outstandingBalance: 0,

@@ -209,10 +209,37 @@ export class PosSyncService {
           OR: [
             { updatedAt: { gte: sinceDate } },
             { variants: { some: { updatedAt: { gte: sinceDate } } } },
+            { variants: { some: { stockBalances: { some: { updatedAt: { gte: sinceDate } } } } } },
+            { variants: { some: { batches: { some: { updatedAt: { gte: sinceDate } } } } } },
           ],
         },
         include: {
-          variants: true,
+          variants: {
+            include: {
+              batches: {
+                where: { isActive: true, quantityOnHand: { gt: 0 } },
+                orderBy: [{ expiryDate: 'asc' }, { receivedDate: 'asc' }],
+                select: {
+                  id: true,
+                  batchNumber: true,
+                  costPrice: true,
+                  sellingPrice: true,
+                  quantityOnHand: true,
+                  manufacturingDate: true,
+                  expiryDate: true,
+                  receivedDate: true,
+                  warehouseId: true,
+                },
+              },
+              stockBalances: {
+                select: {
+                  warehouseId: true,
+                  quantityOnHand: true,
+                  quantityAvailable: true,
+                },
+              },
+            },
+          },
           taxProfile: true,
           category: { select: { id: true, name: true, code: true } },
           brand: { select: { id: true, name: true, code: true } },

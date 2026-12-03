@@ -8,34 +8,47 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Min,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { TenderType } from '@prisma/client';
+
+const emptyToUndefined = ({ value }: { value: any }) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : typeof value === 'string' ? value.trim() : value;
+
+const trimString = ({ value }: { value: any }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class CreateCustomerDto {
   @ApiPropertyOptional({ example: 'CUST-00101', description: 'Customer unique code (auto-generated if omitted)' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   code?: string;
 
   @ApiProperty({ example: 'Anura Kumara', description: 'Customer full or business name' })
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   name!: string;
 
   @ApiPropertyOptional({ example: 'anura@example.com', description: 'Contact email' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsEmail()
   email?: string;
 
-  @ApiPropertyOptional({ example: '+94771234567', description: 'Contact mobile phone number' })
-  @IsOptional()
+  @ApiProperty({ example: '0771234567', description: 'Mandatory 10-digit mobile phone number' })
+  @Transform(trimString)
   @IsString()
-  phone?: string;
+  @IsNotEmpty({ message: 'Mobile phone number is required' })
+  @Matches(/^\d{10}$/, { message: 'Mobile phone number must be exactly 10 digits (e.g. 0771234567)' })
+  phone!: string;
 
   @ApiPropertyOptional({ example: 'VAT-888999000', description: 'Customer Tax / VAT identification number' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   taxNumber?: string;
 
@@ -49,21 +62,26 @@ export class CreateCustomerDto {
 export class UpdateCustomerDto {
   @ApiPropertyOptional({ example: 'Anura Kumara Dissanayake' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   name?: string;
 
   @ApiPropertyOptional({ example: 'anura.k@example.com' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsEmail()
   email?: string;
 
-  @ApiPropertyOptional({ example: '+94779876543' })
+  @ApiPropertyOptional({ example: '0779876543', description: '10-digit mobile phone number' })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
+  @Matches(/^\d{10}$/, { message: 'Mobile phone number must be exactly 10 digits (e.g. 0771234567)' })
   phone?: string;
 
   @ApiPropertyOptional({ example: 'VAT-888999001' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   taxNumber?: string;
 

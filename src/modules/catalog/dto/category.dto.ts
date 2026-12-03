@@ -9,10 +9,12 @@ const emptyToNull = ({ value }: { value: any }) =>
   typeof value === 'string' && value.trim() === '' ? null : typeof value === 'string' ? value.trim() : value;
 
 export class CreateCategoryDto {
-  @ApiProperty({ example: 'CAT-BEV' })
+  @ApiPropertyOptional({ example: 'CAT-0001', description: 'Category code (auto-generated if left blank)' })
+  @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   @MinLength(2)
-  code!: string;
+  code?: string;
 
   @ApiProperty({ example: 'Beverages' })
   @IsString()

@@ -253,6 +253,12 @@ export class PosCheckoutService {
           batchesToDeduct.push({ id: b.id, quantity: alloc });
           remainingNeeded = Math.round((remainingNeeded - alloc) * 1000) / 1000;
         }
+
+        if (remainingNeeded > 0 && !dto.isOfflineSync) {
+          throw new BadRequestException(
+            `Insufficient non-expired batch stock in warehouse "${warehouse.name}" for "${variant.sku}". Requested: ${quantity}, short by: ${remainingNeeded}.`,
+          );
+        }
       } else {
         // Unbatched stock fallback
         if (item.unitPrice === undefined) {
