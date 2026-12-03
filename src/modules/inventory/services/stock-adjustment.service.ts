@@ -7,6 +7,7 @@ import { DatabaseService } from '../../database/database.service';
 import { CreateStockAdjustmentDto } from '../dto/stock-adjustment.dto';
 import { ListAdjustmentsQueryDto } from '../dto/inventory-query.dto';
 import { MovementType, Prisma } from '@prisma/client';
+import { generateSequentialCode } from '../../../common/utils/sequence';
 
 @Injectable()
 export class StockAdjustmentService {
@@ -39,10 +40,20 @@ export class StockAdjustmentService {
       variants.map((v) => [v.id, v]),
     );
 
-    // 3. Generate unique adjustment number
-    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const randomDigits = Math.floor(1000 + Math.random() * 9000);
-    const adjustmentNumber = `ADJ-${todayStr}-${randomDigits}`;
+    // 3. Generate deterministic sequential adjustment number
+    const existingCount = await this.db.stockAdjustment.count({ where: { merchantId } });
+    const adjustmentNumber = await generateSequentialCode(
+      'ADJ',
+      existingCount,
+      async (candidate) => {
+        const match = await this.db.stockAdjustment.findUnique({
+          where: { merchantId_adjustmentNumber: { merchantId, adjustmentNumber: candidate } },
+          select: { id: true },
+        });
+        return Boolean(match);
+      },
+      5,
+    );
 
     // 4. Atomic Execution Transaction
     return this.db.$transaction(async (tx: Prisma.TransactionClient) => {

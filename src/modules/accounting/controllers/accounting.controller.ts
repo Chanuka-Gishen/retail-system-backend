@@ -21,17 +21,20 @@ import {
 } from '../dto/accounting.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { PermissionsGuard } from '../../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
 @ApiTags('Accounting - Double-Entry Ledger')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 @Controller('accounting')
 export class AccountingController {
   constructor(private accountingService: AccountingService) {}
 
   @Get('accounts')
+  @RequirePermissions('accounting.view', 'accounting.journal.manage', 'accounting.reports.view')
   @ApiOperation({ summary: 'List merchant Chart of Accounts with current balances' })
   @ApiResponse({ status: 200, description: 'Chart of Accounts' })
   async listAccounts(@CurrentUser() user: AuthenticatedUserContext) {
@@ -39,6 +42,7 @@ export class AccountingController {
   }
 
   @Post('accounts')
+  @RequirePermissions('accounting.journal.manage', 'accounting.coa.manage')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create custom account in Chart of Accounts' })
   @ApiResponse({ status: 201, description: 'Account created' })
@@ -51,6 +55,7 @@ export class AccountingController {
   }
 
   @Get('accounts/:id')
+  @RequirePermissions('accounting.view', 'accounting.journal.manage', 'accounting.reports.view')
   @ApiOperation({ summary: 'Get account details with ledger line history' })
   @ApiResponse({ status: 200, description: 'Account details' })
   @ApiResponse({ status: 404, description: 'Account not found' })
@@ -62,6 +67,7 @@ export class AccountingController {
   }
 
   @Put('accounts/:id')
+  @RequirePermissions('accounting.journal.manage', 'accounting.coa.manage')
   @ApiOperation({ summary: 'Update account details' })
   @ApiResponse({ status: 200, description: 'Account updated' })
   @ApiResponse({ status: 404, description: 'Account not found' })
@@ -74,6 +80,7 @@ export class AccountingController {
   }
 
   @Post('journal-entries')
+  @RequirePermissions('accounting.journal.manage')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Post balanced double-entry journal voucher (validates sum debits == sum credits)',
@@ -88,6 +95,7 @@ export class AccountingController {
   }
 
   @Get('journal-entries')
+  @RequirePermissions('accounting.view', 'accounting.journal.manage', 'accounting.reports.view')
   @ApiOperation({ summary: 'List and filter journal entries with lines' })
   @ApiResponse({ status: 200, description: 'Paginated list of journal entries' })
   async listJournalEntries(
@@ -98,6 +106,7 @@ export class AccountingController {
   }
 
   @Post('journal-entries/:id/reverse')
+  @RequirePermissions('accounting.journal.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reverse a posted journal entry with an inverse reversing voucher' })
   @ApiResponse({ status: 200, description: 'Reversing entry posted' })
@@ -116,6 +125,7 @@ export class AccountingController {
   }
 
   @Get('reports/trial-balance')
+  @RequirePermissions('accounting.reports.view', 'accounting.view')
   @ApiOperation({ summary: 'Generate balanced Trial Balance report' })
   @ApiResponse({ status: 200, description: 'Trial Balance report' })
   async getTrialBalance(
@@ -126,6 +136,7 @@ export class AccountingController {
   }
 
   @Get('reports/profit-and-loss')
+  @RequirePermissions('accounting.reports.view', 'accounting.view')
   @ApiOperation({ summary: 'Generate Profit and Loss (Income Statement) report' })
   @ApiResponse({ status: 200, description: 'Profit and Loss report' })
   async getProfitAndLoss(
@@ -136,6 +147,7 @@ export class AccountingController {
   }
 
   @Get('reports/balance-sheet')
+  @RequirePermissions('accounting.reports.view', 'accounting.view')
   @ApiOperation({ summary: 'Generate Balance Sheet statement (Assets = Liabilities + Equity)' })
   @ApiResponse({ status: 200, description: 'Balance Sheet report' })
   async getBalanceSheet(

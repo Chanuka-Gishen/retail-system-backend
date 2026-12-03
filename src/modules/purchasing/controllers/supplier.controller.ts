@@ -26,17 +26,27 @@ import {
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
 import { MerchantOwnerGuard } from '../../../common/guards/merchant-owner.guard';
+import { PermissionsGuard } from '../../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
 @ApiTags('Purchasing - Suppliers')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 @Controller('purchasing/suppliers')
 export class SupplierController {
   constructor(private supplierService: SupplierService) {}
 
   @Get()
+  @RequirePermissions(
+    'purchasing.supplier.manage',
+    'purchasing.order.manage',
+    'purchasing.grn.create',
+    'purchasing.invoice.manage',
+    'purchasing.payments.manage',
+    'purchasing.reports.view',
+  )
   @ApiOperation({ summary: 'List and search suppliers' })
   @ApiResponse({ status: 200, description: 'Paginated list of suppliers' })
   async listSuppliers(

@@ -18,17 +18,20 @@ import {
 } from '../dto/supplier-invoice.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { PermissionsGuard } from '../../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
 @ApiTags('Purchasing - Supplier Invoices')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 @Controller('purchasing/invoices')
 export class SupplierInvoiceController {
   constructor(private invoiceService: SupplierInvoiceService) {}
 
   @Get()
+  @RequirePermissions('purchasing.invoice.manage', 'purchasing.payments.manage', 'purchasing.reports.view')
   @ApiOperation({ summary: 'List and search supplier invoices' })
   async listInvoices(
     @CurrentUser() user: AuthenticatedUserContext,
@@ -56,6 +59,7 @@ export class SupplierInvoiceController {
   }
 
   @Post()
+  @RequirePermissions('purchasing.invoice.manage')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Register new supplier invoice with 3-Way Match validation' })
   async createInvoice(
@@ -66,6 +70,7 @@ export class SupplierInvoiceController {
   }
 
   @Post(':id/verify')
+  @RequirePermissions('purchasing.invoice.manage')
   @ApiOperation({ summary: 'Verify and approve supplier invoice, posting liability to ledger' })
   async verifyInvoice(
     @Param('id') id: string,

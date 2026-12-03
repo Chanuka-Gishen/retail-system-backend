@@ -20,12 +20,24 @@ import {
 } from '../dto/batch.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { PermissionsGuard } from '../../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
 @ApiTags('Inventory & Stock Management')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
+@RequirePermissions(
+  'inventory.balance.view',
+  'inventory.movement.view',
+  'inventory.transfer.create',
+  'inventory.transfer.receive',
+  'inventory.adjustment.create',
+  'purchasing.grn.create',
+  'purchasing.order.manage',
+  'pos.sale.create',
+)
 @Controller('inventory')
 export class InventoryController {
   constructor(private inventoryService: InventoryService) {}

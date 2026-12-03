@@ -13,13 +13,24 @@ import {
   SettleBalanceDto,
 } from '../dto/customer.dto';
 import { Prisma } from '@prisma/client';
+import { generateSequentialCode } from '../../../common/utils/sequence';
 
 @Injectable()
 export class CustomerService {
   constructor(private db: DatabaseService) {}
 
   async createCustomer(merchantId: string, dto: CreateCustomerDto) {
-    const code = dto.code?.trim() || `CUST-${Date.now().toString().slice(-6)}`;
+    let code = dto.code?.trim()?.toUpperCase();
+    if (!code) {
+      const count = await this.db.customer.count({ where: { merchantId } });
+      code = await generateSequentialCode('CUST', count, async (candidate) => {
+        const match = await this.db.customer.findUnique({
+          where: { merchantId_code: { merchantId, code: candidate } },
+          select: { id: true },
+        });
+        return Boolean(match);
+      });
+    }
 
     // Verify unique code within merchant
     const existing = await this.db.customer.findUnique({
@@ -188,6 +199,12 @@ export class CustomerService {
     }
 
     const paymentAmount = Number(dto.amount);
+    if (paymentAmount > currentBalance + 0.01) {
+      throw new BadRequestException(
+        `Settlement amount (LKR ${paymentAmount.toFixed(2)}) exceeds customer's outstanding balance (LKR ${currentBalance.toFixed(2)}).`,
+      );
+    }
+
     const newBalance = Math.max(0, Math.round((currentBalance - paymentAmount) * 100) / 100);
 
     const updated = await this.db.customer.update({

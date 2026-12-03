@@ -20,17 +20,20 @@ import {
 } from '../dto/cash-session.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { PermissionsGuard } from '../../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
 @ApiTags('POS - Cash Drawer Sessions')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 @Controller('pos/sessions')
 export class CashSessionController {
   constructor(private sessionService: CashSessionService) {}
 
   @Get('active')
+  @RequirePermissions('pos.session.open', 'pos.session.close', 'pos.sale.create', 'pos.sale.view')
   @ApiOperation({ summary: 'Get current active open cash drawer session for terminal or cashier' })
   @ApiResponse({ status: 200, description: 'Active open session with live calculated expected cash breakdown' })
   async getActiveSession(
@@ -65,6 +68,7 @@ export class CashSessionController {
   }
 
   @Post('open')
+  @RequirePermissions('pos.session.open')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Open a new cash drawer shift session with opening float' })
   @ApiResponse({ status: 201, description: 'Cash drawer session opened' })
@@ -88,6 +92,7 @@ export class CashSessionController {
   }
 
   @Post(':id/close')
+  @RequirePermissions('pos.session.close')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Close cash drawer session: records physical counted cash and computes overage/shortage' })
   @ApiResponse({ status: 200, description: 'Cash drawer session closed with discrepancy analysis' })

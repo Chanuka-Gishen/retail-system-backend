@@ -16,6 +16,7 @@ import {
   CashSessionStatus,
   Prisma,
 } from '@prisma/client';
+import { generateSequentialCode } from '../../../common/utils/sequence';
 
 @Injectable()
 export class PosCheckoutService {
@@ -348,10 +349,78 @@ export class PosCheckoutService {
     const changeGiven = totalPaid > totalAmount && hasCashPayment ? Math.round((totalPaid - totalAmount) * 100) / 100 : 0;
     const paidAmount = totalPaid;
 
-    // 8. Generate Unique Invoice Number
-    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const randomDigits = Math.floor(1000 + Math.random() * 9000);
-    const invoiceNumber = `INV-${branch.code}-${todayStr}-${randomDigits}`;
+    // 7.5 Load Merchant Settings & Validate Customer Credit Limit + Loyalty Redemption
+    const merchantConfig = await this.db.merchant.findUnique({
+      where: { id: merchantId },
+      select: { loyaltyPointValue: true, loyaltyEarnAmount: true },
+    });
+    const loyaltyPointValue = Math.max(0.01, Number(merchantConfig?.loyaltyPointValue ?? 1));
+    const loyaltyEarnAmount = Math.max(1, Number(merchantConfig?.loyaltyEarnAmount ?? 100));
+
+    const creditAmountRequested = dto.payments
+      .filter((p) => p.tenderType === TenderType.CREDIT)
+      .reduce((sum, p) => sum + Number(p.amount), 0);
+
+    const loyaltyAmountRequested = dto.payments
+      .filter((p) => p.tenderType === TenderType.LOYALTY_POINTS)
+      .reduce((sum, p) => sum + Number(p.amount), 0);
+
+    if ((creditAmountRequested > 0 || loyaltyAmountRequested > 0) && !dto.customerId) {
+      throw new BadRequestException('A registered customer must be attached to use Customer Credit or Loyalty Points.');
+    }
+
+    let loyaltyPointsToDeduct = 0;
+    if (dto.customerId && (creditAmountRequested > 0 || loyaltyAmountRequested > 0)) {
+      const cust = await this.db.customer.findFirst({
+        where: { id: dto.customerId, merchantId },
+      });
+      if (!cust) {
+        throw new NotFoundException(`Customer ${dto.customerId} not found.`);
+      }
+
+      if (creditAmountRequested > 0) {
+        const creditLimit = Number(cust.creditLimit || 0);
+        const currentBalance = Number(cust.outstandingBalance || 0);
+        if (creditLimit <= 0) {
+          throw new BadRequestException(
+            `Customer "${cust.name}" has no approved credit limit (LKR 0.00). Credit payment is not allowed.`,
+          );
+        }
+        if (currentBalance + creditAmountRequested > creditLimit + 0.001) {
+          const availableCredit = Math.max(0, creditLimit - currentBalance);
+          throw new BadRequestException(
+            `Customer credit limit exceeded for "${cust.name}"! Requested credit: LKR ${creditAmountRequested.toFixed(2)}, available credit: LKR ${availableCredit.toFixed(2)} (Limit: LKR ${creditLimit.toFixed(2)}, Balance: LKR ${currentBalance.toFixed(2)}).`,
+          );
+        }
+      }
+
+      if (loyaltyAmountRequested > 0) {
+        loyaltyPointsToDeduct = Math.ceil(loyaltyAmountRequested / loyaltyPointValue);
+        if (cust.loyaltyPoints < loyaltyPointsToDeduct) {
+          throw new BadRequestException(
+            `Insufficient loyalty points for "${cust.name}". Available: ${cust.loyaltyPoints} pts, required: ${loyaltyPointsToDeduct} pts (1 pt = LKR ${loyaltyPointValue.toFixed(2)}).`,
+          );
+        }
+      }
+    }
+
+    // 8. Generate Ordered Sequential Invoice Number (unless custom invoiceNumber explicitly provided)
+    let invoiceNumber = dto.invoiceNumber?.trim()?.toUpperCase();
+    if (!invoiceNumber) {
+      const salesCount = await this.db.sale.count({ where: { merchantId, branchId: branch.id } });
+      invoiceNumber = await generateSequentialCode(
+        `INV-${branch.code}`,
+        salesCount,
+        async (candidate) => {
+          const match = await this.db.sale.findUnique({
+            where: { merchantId_invoiceNumber: { merchantId, invoiceNumber: candidate } },
+            select: { id: true },
+          });
+          return Boolean(match);
+        },
+        5,
+      );
+    }
 
     // 9. Execute Atomic Sale & Stock Deduction Transaction
     const saleId = randomUUID();
@@ -511,15 +580,23 @@ export class PosCheckoutService {
         },
       });
 
-      // 9.3 Update Customer Loyalty Points if customer attached
+      // 9.3 Update Customer Credit Balance & Loyalty Points if customer attached
       if (dto.customerId) {
-        // Loyalty calculation: 1 point per LKR 100 spent
-        const earnedPoints = Math.floor(totalAmount / 100);
-        if (earnedPoints > 0) {
+        const earnedPoints = Math.floor(totalAmount / loyaltyEarnAmount);
+        const netPointsDelta = earnedPoints - loyaltyPointsToDeduct;
+
+        if (creditAmountRequested > 0 || netPointsDelta !== 0) {
           await tx.customer.update({
             where: { id: dto.customerId },
             data: {
-              loyaltyPoints: { increment: earnedPoints },
+              ...(creditAmountRequested > 0
+                ? { outstandingBalance: { increment: creditAmountRequested } }
+                : {}),
+              ...(netPointsDelta > 0
+                ? { loyaltyPoints: { increment: netPointsDelta } }
+                : netPointsDelta < 0
+                ? { loyaltyPoints: { decrement: Math.abs(netPointsDelta) } }
+                : {}),
             },
           });
         }

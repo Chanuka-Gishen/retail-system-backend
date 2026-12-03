@@ -10,6 +10,7 @@ import {
 } from '../dto/stock-transfer.dto';
 import { ListTransfersQueryDto } from '../dto/inventory-query.dto';
 import { MovementType, TransferStatus, Prisma } from '@prisma/client';
+import { generateSequentialCode } from '../../../common/utils/sequence';
 
 @Injectable()
 export class StockTransferService {
@@ -47,10 +48,20 @@ export class StockTransferService {
       throw new BadRequestException('One or more product variants were not found.');
     }
 
-    // 3. Generate unique transfer number
-    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const randomDigits = Math.floor(1000 + Math.random() * 9000);
-    const transferNumber = `TRF-${todayStr}-${randomDigits}`;
+    // 3. Generate deterministic sequential transfer number
+    const existingCount = await this.db.stockTransfer.count({ where: { merchantId } });
+    const transferNumber = await generateSequentialCode(
+      'TRF',
+      existingCount,
+      async (candidate) => {
+        const match = await this.db.stockTransfer.findUnique({
+          where: { merchantId_transferNumber: { merchantId, transferNumber: candidate } },
+          select: { id: true },
+        });
+        return Boolean(match);
+      },
+      5,
+    );
 
     // 4. Create Transfer Draft
     const transfer = await this.db.stockTransfer.create({

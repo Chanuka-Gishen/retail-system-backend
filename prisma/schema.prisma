@@ -189,6 +189,7 @@ enum SaleStatus {
 enum TenderType {
   CASH
   CARD
+  CREDIT
   STORE_CREDIT
   LOYALTY_POINTS
   SPLIT
@@ -275,10 +276,13 @@ model Merchant {
   approvedAt      DateTime?      @map("approved_at")
   approvedById    String?        @map("approved_by_id") @db.Uuid
   suspendedReason String?        @map("suspended_reason") @db.Text
-  currency        String         @default("LKR") @db.VarChar(3)
-  timezone        String         @default("Asia/Colombo") @db.VarChar(50)
-  logoUrl         String?        @map("logo_url") @db.VarChar(500)
-  createdAt       DateTime       @default(now()) @map("created_at")
+  currency                   String         @default("LKR") @db.VarChar(3)
+  timezone                   String         @default("Asia/Colombo") @db.VarChar(50)
+  logoUrl                    String?        @map("logo_url") @db.VarChar(500)
+  loyaltyPointValue          Decimal        @default(1) @map("loyalty_point_value") @db.Decimal(10, 2)
+  loyaltyEarnAmount          Decimal        @default(100) @map("loyalty_earn_amount") @db.Decimal(10, 2)
+  exchangeVoucherExpiryHours Int            @default(24) @map("exchange_voucher_expiry_hours")
+  createdAt                  DateTime       @default(now()) @map("created_at")
   updatedAt       DateTime       @updatedAt @map("updated_at")
 
   approvedBy PlatformUser? @relation("PlatformUserApprovedMerchants", fields: [approvedById], references: [id])

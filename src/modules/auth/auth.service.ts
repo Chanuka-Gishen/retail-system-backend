@@ -307,6 +307,7 @@ export class AuthService {
         firstName: user.firstName,
         lastName: user.lastName,
         role: user.role,
+        isOwner: user.isOwner,
         branchIds,
         warehouseIds,
         permissions,
@@ -535,6 +536,9 @@ export class AuthService {
             },
           },
         },
+        customRole: {
+          select: { permissions: true },
+        },
       },
     });
 
@@ -554,27 +558,51 @@ export class AuthService {
       isOwner: user.isOwner,
       branches: user.branchAccess.map((b) => b.branch),
       warehouses: user.warehouseAccess.map((w) => w.warehouse),
-      permissions: userContext.permissions,
+      permissions:
+        user.role === 'MERCHANT_OWNER' || user.isOwner
+          ? ['*']
+          : user.customRole && Array.isArray(user.customRole.permissions)
+            ? (user.customRole.permissions as string[])
+            : this.getDefaultRolePermissions(user.role as unknown as MerchantUserRole),
       isPlatformUser: false,
     };
   }
 
-  // Helper: Default permissions per role
-  private getDefaultRolePermissions(role: MerchantUserRole): string[] {
+  // Helper: Default permissions per role (public so JwtStrategy can resolve live updates)
+  getDefaultRolePermissions(role: MerchantUserRole): string[] {
     switch (role) {
       case MerchantUserRole.MERCHANT_ADMIN:
         return [
-          'merchant.settings.view',
-          'merchant.settings.edit',
-          'merchant.users.manage',
-          'merchant.branches.manage',
-          'merchant.warehouses.manage',
+          'pos.sale.create',
+          'pos.sale.view',
+          'pos.sale.void',
+          'pos.discount.apply',
+          'pos.return.process',
+          'pos.session.open',
+          'pos.session.close',
+          'catalog.product.view',
           'catalog.product.manage',
-          'inventory.manage',
-          'purchasing.manage',
-          'pos.manage',
+          'catalog.pricing.manage',
+          'inventory.balance.view',
+          'inventory.movement.view',
+          'inventory.transfer.create',
+          'inventory.transfer.receive',
+          'purchasing.supplier.manage',
+          'purchasing.order.manage',
+          'purchasing.grn.create',
+          'purchasing.invoice.manage',
+          'purchasing.payments.manage',
+          'purchasing.reports.view',
+          'customer.view',
+          'customer.create',
+          'customer.manage',
           'accounting.view',
-          'reports.view',
+          'accounting.journal.manage',
+          'accounting.reports.view',
+          'merchant.users.manage',
+          'merchant.roles.manage',
+          'merchant.branches.manage',
+          'merchant.settings.view',
         ];
       case MerchantUserRole.BRANCH_MANAGER:
         return [
@@ -582,11 +610,18 @@ export class AuthService {
           'pos.session.close',
           'pos.sale.create',
           'pos.sale.view',
+          'pos.discount.apply',
           'pos.return.process',
+          'catalog.product.view',
+          'customer.view',
+          'customer.create',
           'inventory.balance.view',
+          'inventory.movement.view',
           'inventory.transfer.create',
           'inventory.transfer.receive',
-          'reports.branch.view',
+          'purchasing.order.manage',
+          'purchasing.grn.create',
+          'purchasing.reports.view',
         ];
       case MerchantUserRole.CASHIER:
         return [
@@ -602,19 +637,23 @@ export class AuthService {
       case MerchantUserRole.INVENTORY_CLERK:
         return [
           'catalog.product.view',
+          'catalog.product.manage',
           'inventory.balance.view',
           'inventory.movement.view',
           'inventory.transfer.create',
           'inventory.transfer.receive',
           'purchasing.grn.create',
+          'purchasing.order.manage',
         ];
       case MerchantUserRole.ACCOUNTANT:
         return [
-          'accounting.coa.manage',
+          'accounting.view',
           'accounting.journal.manage',
           'accounting.reports.view',
-          'sales.reports.view',
+          'purchasing.invoice.manage',
+          'purchasing.payments.manage',
           'purchasing.reports.view',
+          'pos.sale.view',
         ];
       default:
         return ['pos.sale.create'];

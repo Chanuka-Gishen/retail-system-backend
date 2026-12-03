@@ -37,10 +37,27 @@ export class PermissionsGuard implements CanActivate {
       return true;
     }
 
-    const userPermissions = new Set(user.permissions || []);
-    const hasAllRequired = requiredPermissions.every((perm) => userPermissions.has(perm));
+    const userPermissions = user.permissions || [];
+    if (userPermissions.includes('*')) {
+      return true;
+    }
 
-    if (!hasAllRequired) {
+    const userPermSet = new Set(userPermissions);
+    const matchesPermission = (required: string): boolean => {
+      if (userPermSet.has(required)) return true;
+      const [mod] = required.split('.');
+      if (mod && userPermSet.has(`${mod}.manage`)) return true;
+      if (required === 'catalog.product.view' && (userPermSet.has('catalog.product.manage') || userPermSet.has('catalog.pricing.manage'))) return true;
+      if (required === 'customer.view' && (userPermSet.has('customer.create') || userPermSet.has('customer.manage'))) return true;
+      if (required === 'accounting.view' && (userPermSet.has('accounting.journal.manage') || userPermSet.has('accounting.reports.view') || userPermSet.has('accounting.coa.manage'))) return true;
+      if (required === 'merchant.settings.view' && userPermSet.has('merchant.settings.edit')) return true;
+      return false;
+    };
+
+    // Route grants access if the user holds ANY of the declared permissions for the action
+    const hasPermission = requiredPermissions.some((perm) => matchesPermission(perm));
+
+    if (!hasPermission) {
       throw new ForbiddenException('Access denied: insufficient permissions.');
     }
 

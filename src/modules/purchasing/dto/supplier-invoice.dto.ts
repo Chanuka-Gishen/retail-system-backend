@@ -69,10 +69,11 @@ export class CreateSupplierInvoiceDto {
   @IsUUID('4')
   grnId?: string;
 
-  @ApiProperty({ example: 'INV-2026-9001', description: 'Supplier Invoice Number' })
+  @ApiPropertyOptional({ example: 'SI-00001', description: 'Supplier Invoice Number (auto-generated if left blank)' })
+  @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
-  @IsNotEmpty()
-  invoiceNumber!: string;
+  invoiceNumber?: string;
 
   @ApiProperty({ example: '2026-11-10T00:00:00.000Z' })
   @IsString()

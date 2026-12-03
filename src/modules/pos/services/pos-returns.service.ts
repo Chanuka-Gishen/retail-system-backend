@@ -15,6 +15,7 @@ import {
   TenderType,
   Prisma,
 } from '@prisma/client';
+import { generateSequentialCode } from '../../../common/utils/sequence';
 
 @Injectable()
 export class PosReturnsService {
@@ -107,11 +108,21 @@ export class PosReturnsService {
 
     totalRefundAmount = Math.round(totalRefundAmount * 100) / 100;
 
-    // 3. Generate Return Number, Voucher Code (if ITEM_TO_ITEM) and UUID
+    // 3. Generate Sequential Return Number & Voucher Code (using merchant configurable expiry)
     const returnId = randomUUID();
-    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const randomDigits = Math.floor(1000 + Math.random() * 9000);
-    const returnNumber = `RET-${branch.code}-${todayStr}-${randomDigits}`;
+    const returnsCount = await this.db.customerReturn.count({ where: { merchantId } });
+    const returnNumber = await generateSequentialCode(
+      `RET-${branch.code}`,
+      returnsCount,
+      async (candidate) => {
+        const match = await this.db.customerReturn.findUnique({
+          where: { merchantId_returnNumber: { merchantId, returnNumber: candidate } },
+          select: { id: true },
+        });
+        return Boolean(match);
+      },
+      5,
+    );
 
     const refundMethod: 'CASH' | 'ONLINE_TRANSFER' | 'ITEM_TO_ITEM' =
       dto.refundMethod ||
@@ -133,9 +144,30 @@ export class PosReturnsService {
     let voucherBalance = 0;
 
     if (refundMethod === 'ITEM_TO_ITEM') {
-      const randomSuffix = Math.floor(100000 + Math.random() * 900000);
-      voucherCode = `EXC-${branch.code || 'B01'}-${randomSuffix}`;
-      const hours = dto.voucherExpiresInHours && dto.voucherExpiresInHours > 0 ? dto.voucherExpiresInHours : 24;
+      const merchantConfig = await this.db.merchant.findUnique({
+        where: { id: merchantId },
+        select: { exchangeVoucherExpiryHours: true },
+      });
+      const defaultExpiryHours = Math.max(1, Number(merchantConfig?.exchangeVoucherExpiryHours ?? 24));
+      const voucherCount = await this.db.customerReturn.count({
+        where: { merchantId, voucherCode: { not: null } },
+      });
+      voucherCode = await generateSequentialCode(
+        `EXC-${branch.code || 'B01'}`,
+        voucherCount,
+        async (candidate) => {
+          const match = await this.db.customerReturn.findFirst({
+            where: { merchantId, voucherCode: candidate },
+            select: { id: true },
+          });
+          return Boolean(match);
+        },
+        5,
+      );
+      const hours =
+        dto.voucherExpiresInHours && dto.voucherExpiresInHours > 0
+          ? dto.voucherExpiresInHours
+          : defaultExpiryHours;
       voucherExpiresAt = new Date(Date.now() + hours * 60 * 60 * 1000);
       voucherBalance = totalRefundAmount;
     }

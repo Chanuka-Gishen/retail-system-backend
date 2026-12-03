@@ -15,6 +15,7 @@ import {
   SupplierLedgerTransactionType,
   Prisma,
 } from '@prisma/client';
+import { generateSequentialCode } from '../../../common/utils/sequence';
 
 @Injectable()
 export class SupplierInvoiceService {
@@ -137,18 +138,41 @@ export class SupplierInvoiceService {
       throw new NotFoundException(`Supplier ${dto.supplierId} not found.`);
     }
 
-    // Check duplicate invoice number
-    const existing = await this.db.supplierInvoice.findUnique({
-      where: {
-        merchantId_supplierId_invoiceNumber: {
-          merchantId,
-          supplierId: dto.supplierId,
-          invoiceNumber: dto.invoiceNumber.trim(),
+    // Auto-generate deterministic ordered invoice number if omitted, or verify uniqueness
+    let invoiceNumber = dto.invoiceNumber?.trim()?.toUpperCase();
+    if (!invoiceNumber) {
+      const invCount = await this.db.supplierInvoice.count({ where: { merchantId } });
+      invoiceNumber = await generateSequentialCode(
+        'SI',
+        invCount,
+        async (candidate) => {
+          const match = await this.db.supplierInvoice.findUnique({
+            where: {
+              merchantId_supplierId_invoiceNumber: {
+                merchantId,
+                supplierId: dto.supplierId,
+                invoiceNumber: candidate,
+              },
+            },
+            select: { id: true },
+          });
+          return Boolean(match);
         },
-      },
-    });
-    if (existing) {
-      throw new ConflictException(`Invoice "${dto.invoiceNumber}" already recorded for this supplier.`);
+        5,
+      );
+    } else {
+      const existing = await this.db.supplierInvoice.findUnique({
+        where: {
+          merchantId_supplierId_invoiceNumber: {
+            merchantId,
+            supplierId: dto.supplierId,
+            invoiceNumber,
+          },
+        },
+      });
+      if (existing) {
+        throw new ConflictException(`Invoice "${invoiceNumber}" already recorded for this supplier.`);
+      }
     }
 
     // Fetch PO and GRN if linked for 3-Way Matching
@@ -215,6 +239,15 @@ export class SupplierInvoiceService {
     const shipping = Number(dto.shippingCharges || 0);
     const grandTotal = Math.max(0, subtotal - headerDiscount + headerTax + shipping);
 
+    // Strict Supplier Credit Limit check (when creditLimit > 0 is configured)
+    const supplierCreditLimit = Number(supplier.creditLimit || 0);
+    const currentPayables = Number(supplier.outstandingPayables || 0);
+    if (supplierCreditLimit > 0 && currentPayables + grandTotal > supplierCreditLimit + 0.01) {
+      throw new BadRequestException(
+        `Supplier credit limit exceeded! Current payables: LKR ${currentPayables.toFixed(2)}, invoice total: LKR ${grandTotal.toFixed(2)}, approved supplier credit limit: LKR ${supplierCreditLimit.toFixed(2)}.`,
+      );
+    }
+
     const matchStatus = discrepancies.length > 0 ? 'DISCREPANCY' : 'MATCHED';
     const discrepancyNote = discrepancies.length > 0 ? discrepancies.join('\n') : null;
 
@@ -224,7 +257,7 @@ export class SupplierInvoiceService {
         supplierId: dto.supplierId,
         purchaseOrderId: dto.purchaseOrderId,
         grnId: dto.grnId,
-        invoiceNumber: dto.invoiceNumber.trim(),
+        invoiceNumber,
         invoiceDate: new Date(dto.invoiceDate),
         dueDate: new Date(dto.dueDate),
         subtotal,
@@ -263,6 +296,15 @@ export class SupplierInvoiceService {
     if (invoice.status !== SupplierInvoiceStatus.PENDING_VERIFICATION) {
       throw new BadRequestException(
         `Invoice is already in status "${invoice.status}". Only PENDING_VERIFICATION invoices can be verified.`,
+      );
+    }
+
+    const creditLimit = Number(invoice.supplier.creditLimit || 0);
+    const currentPayables = Number(invoice.supplier.outstandingPayables || 0);
+    const invTotal = Number(invoice.totalAmount);
+    if (creditLimit > 0 && currentPayables + invTotal > creditLimit + 0.01) {
+      throw new BadRequestException(
+        `Cannot verify invoice: Supplier credit limit exceeded! Current payables: LKR ${currentPayables.toFixed(2)}, invoice: LKR ${invTotal.toFixed(2)}, credit limit: LKR ${creditLimit.toFixed(2)}.`,
       );
     }
 

@@ -34,11 +34,12 @@ const emptyToNull = ({ value }: { value: any }) =>
     : value;
 
 export class CreateSupplierDto {
-  @ApiProperty({ example: 'SUP-DILMAH', description: 'Unique supplier code' })
+  @ApiPropertyOptional({ example: 'SUP-0001', description: 'Unique supplier code (auto-generated if left blank)' })
+  @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
-  @IsNotEmpty()
   @MinLength(2)
-  code!: string;
+  code?: string;
 
   @ApiProperty({ example: 'Dilmah Ceylon Tea Company PLC', description: 'Supplier business name' })
   @IsString()

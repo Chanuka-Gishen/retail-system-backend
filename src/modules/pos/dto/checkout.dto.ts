@@ -101,6 +101,15 @@ export class CreateCheckoutDto {
   customerId?: string;
 
   @ApiPropertyOptional({
+    example: 'INV-BR-01-00001',
+    description: 'Optional custom invoice number (auto-generated in sequential order if omitted)',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (!value || typeof value === 'string' && value.trim() === '' ? undefined : typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  invoiceNumber?: string;
+
+  @ApiPropertyOptional({
     example: 'op-pos01-uuid-12345',
     description: 'Client-generated idempotency operation ID (prevents double charging / duplicate checkout)',
   })

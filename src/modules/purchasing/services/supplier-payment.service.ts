@@ -120,6 +120,23 @@ export class SupplierPaymentService {
 
     const unallocatedAmount = Math.max(0, paymentAmount - totalAllocated);
 
+    // Strict credit limit & payables check on payment processing:
+    // If supplier creditLimit > 0, disallow unallocated advances/overpayments exceeding credit capacity
+    const supplierCreditLimit = Number(supplier.creditLimit || 0);
+    const outstandingPayables = Number(supplier.outstandingPayables || 0);
+    if (supplierCreditLimit > 0) {
+      if (unallocatedAmount > 0 && paymentAmount > Math.max(outstandingPayables, supplierCreditLimit) + 0.01) {
+        throw new BadRequestException(
+          `Payment (LKR ${paymentAmount.toFixed(2)}) exceeds supplier credit limit (LKR ${supplierCreditLimit.toFixed(2)}) and outstanding payables (LKR ${outstandingPayables.toFixed(2)}).`,
+        );
+      }
+      if (dto.paymentMethod === SupplierPaymentMethod.CHEQUE && paymentAmount > supplierCreditLimit + 0.01 && totalAllocated === 0) {
+        throw new BadRequestException(
+          `Unallocated cheque payment (LKR ${paymentAmount.toFixed(2)}) exceeds approved supplier credit limit (LKR ${supplierCreditLimit.toFixed(2)}).`,
+        );
+      }
+    }
+
     return this.db.$transaction(async (tx) => {
       // 1. Generate collision-safe payment number
       const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');

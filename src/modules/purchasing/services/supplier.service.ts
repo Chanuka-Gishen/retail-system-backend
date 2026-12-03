@@ -15,6 +15,7 @@ import {
   ListSuppliersQueryDto,
 } from '../dto/supplier.dto';
 import { Prisma, SupplierLedgerTransactionType, SupplierStatus } from '@prisma/client';
+import { generateSequentialCode } from '../../../common/utils/sequence';
 
 @Injectable()
 export class SupplierService {
@@ -283,7 +284,17 @@ export class SupplierService {
   }
 
   async createSupplier(merchantId: string, dto: CreateSupplierDto, actorId?: string) {
-    const code = dto.code.trim().toUpperCase();
+    let code = dto.code?.trim().toUpperCase();
+    if (!code) {
+      const count = await this.db.supplier.count({ where: { merchantId } });
+      code = await generateSequentialCode('SUP', count, async (candidate) => {
+        const match = await this.db.supplier.findUnique({
+          where: { merchantId_code: { merchantId, code: candidate } },
+          select: { id: true },
+        });
+        return Boolean(match);
+      });
+    }
 
     const existing = await this.db.supplier.findUnique({
       where: {

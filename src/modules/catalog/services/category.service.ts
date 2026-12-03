@@ -8,6 +8,7 @@ import {
 import { DatabaseService } from '../../database/database.service';
 import { CreateCategoryDto, UpdateCategoryDto } from '../dto/category.dto';
 import { AuditAction } from '@/common/types';
+import { generateSequentialCode } from '../../../common/utils/sequence';
 
 @Injectable()
 export class CategoryService {
@@ -54,17 +55,14 @@ export class CategoryService {
   }
 
   private async generateUniqueCategoryCode(merchantId: string): Promise<string> {
-    let seq = (await this.db.category.count({ where: { merchantId } })) + 1;
-    while (seq < 100000) {
-      const candidate = `CAT-${String(seq).padStart(4, '0')}`;
+    const count = await this.db.category.count({ where: { merchantId } });
+    return generateSequentialCode('CAT', count, async (candidate) => {
       const conflict = await this.db.category.findUnique({
         where: { merchantId_code: { merchantId, code: candidate } },
         select: { id: true },
       });
-      if (!conflict) return candidate;
-      seq++;
-    }
-    return `CAT-${Date.now().toString().slice(-6)}`;
+      return Boolean(conflict);
+    });
   }
 
   async createCategory(merchantId: string, dto: CreateCategoryDto, actorId: string) {

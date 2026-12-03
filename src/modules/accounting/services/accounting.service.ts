@@ -13,11 +13,8 @@ import {
   ListJournalEntriesQueryDto,
   FinancialReportQueryDto,
 } from '../dto/accounting.dto';
-import {
-  AccountCategory,
-  EntryType,
-  Prisma,
-} from '@prisma/client';
+import { AccountCategory, EntryType, Prisma } from '@prisma/client';
+import { generateSequentialCode } from '../../../common/utils/sequence';
 
 export const DEFAULT_ACCOUNTS = [
   { code: '1010', name: 'Cash on Hand', category: AccountCategory.ASSET },
@@ -200,11 +197,21 @@ export class AccountingService {
       }
     }
 
-    // 3. Generate Entry Number & UUID
+    // 3. Generate deterministic sequential Entry Number & UUID
     const entryId = randomUUID();
-    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const randomDigits = Math.floor(1000 + Math.random() * 9000);
-    const entryNumber = `JE-${todayStr}-${randomDigits}`;
+    const existingJeCount = await this.db.journalEntry.count({ where: { merchantId } });
+    const entryNumber = await generateSequentialCode(
+      'JE',
+      existingJeCount,
+      async (candidate) => {
+        const match = await this.db.journalEntry.findUnique({
+          where: { merchantId_entryNumber: { merchantId, entryNumber: candidate } },
+          select: { id: true },
+        });
+        return Boolean(match);
+      },
+      5,
+    );
 
     // 4. Atomic Double-Entry Transaction
     return this.db.$transaction(async (tx: Prisma.TransactionClient) => {

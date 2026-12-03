@@ -17,17 +17,20 @@ import {
 } from '../dto/checkout.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { PermissionsGuard } from '../../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
 @ApiTags('POS - Checkout & Sales')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 @Controller('pos')
 export class PosCheckoutController {
   constructor(private checkoutService: PosCheckoutService) {}
 
   @Post('checkout')
+  @RequirePermissions('pos.sale.create')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Process atomic POS checkout sale with stock deduction and payment verification',
@@ -42,6 +45,7 @@ export class PosCheckoutController {
   }
 
   @Get('sales')
+  @RequirePermissions('pos.sale.view', 'pos.sale.create', 'pos.return.process', 'reports.branch.view', 'sales.reports.view')
   @ApiOperation({ summary: 'List and filter sales transactions' })
   @ApiResponse({ status: 200, description: 'Paginated list of sales' })
   async listSales(
@@ -52,6 +56,7 @@ export class PosCheckoutController {
   }
 
   @Get('sales/:id')
+  @RequirePermissions('pos.sale.view', 'pos.sale.create', 'pos.return.process')
   @ApiOperation({ summary: 'Get detailed sale transaction with items and payments' })
   @ApiResponse({ status: 200, description: 'Sale transaction details' })
   @ApiResponse({ status: 404, description: 'Sale not found' })

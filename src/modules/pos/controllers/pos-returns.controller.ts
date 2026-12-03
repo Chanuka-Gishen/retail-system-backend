@@ -17,17 +17,20 @@ import {
 } from '../dto/return.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { PermissionsGuard } from '../../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
 @ApiTags('POS - Returns & Refunds')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 @Controller('pos/returns')
 export class PosReturnsController {
   constructor(private returnsService: PosReturnsService) {}
 
   @Post()
+  @RequirePermissions('pos.return.process')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Process customer product return, stock restock or damage disposal, and refund payout',
@@ -42,6 +45,7 @@ export class PosReturnsController {
   }
 
   @Get()
+  @RequirePermissions('pos.return.process', 'pos.sale.view')
   @ApiOperation({ summary: 'List and filter customer returns history' })
   @ApiResponse({ status: 200, description: 'Paginated list of customer returns' })
   async listReturns(

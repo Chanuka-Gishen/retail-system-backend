@@ -21,17 +21,20 @@ import {
 } from '../dto/customer.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { PermissionsGuard } from '../../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
 @ApiTags('Customers & Loyalty Engine')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 @Controller('customers')
 export class CustomerController {
   constructor(private customerService: CustomerService) {}
 
   @Post()
+  @RequirePermissions('customer.create', 'customer.manage')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new customer profile' })
   @ApiResponse({ status: 201, description: 'Customer created successfully' })
@@ -44,6 +47,7 @@ export class CustomerController {
   }
 
   @Get()
+  @RequirePermissions('customer.view', 'customer.create', 'customer.manage', 'pos.sale.create')
   @ApiOperation({ summary: 'List and search customers by name, phone, or code' })
   @ApiResponse({ status: 200, description: 'Paginated list of customers' })
   async listCustomers(
@@ -54,6 +58,7 @@ export class CustomerController {
   }
 
   @Get(':id')
+  @RequirePermissions('customer.view', 'customer.create', 'customer.manage', 'pos.sale.create')
   @ApiOperation({ summary: 'Get customer profile with transaction summary' })
   @ApiResponse({ status: 200, description: 'Customer details' })
   @ApiResponse({ status: 404, description: 'Customer not found' })
@@ -65,6 +70,7 @@ export class CustomerController {
   }
 
   @Put(':id')
+  @RequirePermissions('customer.manage')
   @ApiOperation({ summary: 'Update customer details and credit limits' })
   @ApiResponse({ status: 200, description: 'Customer updated successfully' })
   @ApiResponse({ status: 404, description: 'Customer not found' })
@@ -77,6 +83,7 @@ export class CustomerController {
   }
 
   @Post(':id/loyalty-adjust')
+  @RequirePermissions('customer.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Grant promotional points or manually redeem loyalty points' })
   @ApiResponse({ status: 200, description: 'Points balance adjusted' })
@@ -90,6 +97,7 @@ export class CustomerController {
   }
 
   @Post(':id/settle-balance')
+  @RequirePermissions('customer.manage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Record payment towards customer outstanding credit balance' })
   @ApiResponse({ status: 200, description: 'Balance settled' })
@@ -103,6 +111,7 @@ export class CustomerController {
   }
 
   @Get(':id/statement')
+  @RequirePermissions('customer.view', 'customer.manage')
   @ApiOperation({ summary: 'Get full statement of account with purchases, returns, and credit usage' })
   @ApiResponse({ status: 200, description: 'Account statement' })
   @ApiResponse({ status: 404, description: 'Customer not found' })

@@ -18,17 +18,20 @@ import {
 import { ListTransfersQueryDto } from '../dto/inventory-query.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { PermissionsGuard } from '../../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
 @ApiTags('Inventory - Inter-Warehouse Transfers')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 @Controller('inventory/transfers')
 export class StockTransferController {
   constructor(private transferService: StockTransferService) {}
 
   @Get()
+  @RequirePermissions('inventory.balance.view', 'inventory.transfer.create', 'inventory.transfer.receive')
   @ApiOperation({ summary: 'List and filter inter-warehouse stock transfers' })
   @ApiResponse({ status: 200, description: 'Paginated stock transfers' })
   async listTransfers(
@@ -49,6 +52,7 @@ export class StockTransferController {
   }
 
   @Post()
+  @RequirePermissions('inventory.transfer.create')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a draft inter-warehouse stock transfer' })
   @ApiResponse({ status: 201, description: 'Draft transfer created' })
@@ -60,6 +64,7 @@ export class StockTransferController {
   }
 
   @Post(':id/dispatch')
+  @RequirePermissions('inventory.transfer.create')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Dispatch transfer: Deducts stock from source warehouse and sets status to IN_TRANSIT',
@@ -73,6 +78,7 @@ export class StockTransferController {
   }
 
   @Post(':id/receive')
+  @RequirePermissions('inventory.transfer.receive')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Receive transfer: Adds stock to destination warehouse and sets status to RECEIVED',

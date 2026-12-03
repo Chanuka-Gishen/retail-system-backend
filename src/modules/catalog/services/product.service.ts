@@ -15,6 +15,7 @@ import {
 } from '../dto/product.dto';
 import { ListProductsQueryDto } from '../dto/catalog-query.dto';
 import { AuditAction, OutboxStatus } from '@/common/types';
+import { generateSequentialCode } from '../../../common/utils/sequence';
 
 @Injectable()
 export class ProductService {
@@ -127,9 +128,8 @@ export class ProductService {
   }
 
   private async generateUniqueItemCode(merchantId: string): Promise<string> {
-    let seq = (await this.db.product.count({ where: { merchantId } })) + 1;
-    while (seq < 100000) {
-      const candidate = `ITM-${String(seq).padStart(4, '0')}`;
+    const count = await this.db.product.count({ where: { merchantId } });
+    return generateSequentialCode('ITM', count, async (candidate) => {
       const [prodConflict, varConflict] = await Promise.all([
         this.db.product.findUnique({
           where: { merchantId_code: { merchantId, code: candidate } },
@@ -140,10 +140,8 @@ export class ProductService {
           select: { id: true },
         }),
       ]);
-      if (!prodConflict && !varConflict) return candidate;
-      seq++;
-    }
-    return `ITM-${Date.now().toString().slice(-6)}`;
+      return Boolean(prodConflict || varConflict);
+    });
   }
 
   async createProduct(merchantId: string, dto: CreateProductDto, actorId: string) {

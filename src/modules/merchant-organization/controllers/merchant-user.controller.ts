@@ -14,12 +14,15 @@ import { MerchantUserService } from '../services/merchant-user.service';
 import { CreateMerchantStaffDto, UpdateMerchantStaffDto } from '../dto/user.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { PermissionsGuard } from '../../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
 @ApiTags('Merchant - Staff Users')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
+@RequirePermissions('merchant.users.manage')
 @Controller('merchant/users')
 export class MerchantUserController {
   constructor(private userService: MerchantUserService) {}

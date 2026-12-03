@@ -21,17 +21,28 @@ import {
 import { ListProductsQueryDto } from '../dto/catalog-query.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
+import { PermissionsGuard } from '../../../common/guards/permissions.guard';
+import { RequirePermissions } from '../../../common/decorators/require-permissions.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { AuthenticatedUserContext } from '@/common/types';
 
 @ApiTags('Catalog - Products')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, TenantGuard)
+@UseGuards(JwtAuthGuard, TenantGuard, PermissionsGuard)
 @Controller('catalog')
 export class ProductController {
   constructor(private productService: ProductService) {}
 
   @Get('products')
+  @RequirePermissions(
+    'catalog.product.view',
+    'catalog.product.manage',
+    'catalog.pricing.manage',
+    'pos.sale.create',
+    'purchasing.order.manage',
+    'purchasing.grn.create',
+    'inventory.balance.view',
+  )
   @ApiOperation({ summary: 'List and filter catalog items' })
   @ApiResponse({ status: 200, description: 'Paginated list of items' })
   async listProducts(
@@ -42,6 +53,17 @@ export class ProductController {
   }
 
   @Get('variants')
+  @RequirePermissions(
+    'catalog.product.view',
+    'catalog.product.manage',
+    'catalog.pricing.manage',
+    'pos.sale.create',
+    'purchasing.order.manage',
+    'purchasing.grn.create',
+    'purchasing.invoice.manage',
+    'inventory.balance.view',
+    'inventory.transfer.create',
+  )
   @ApiOperation({ summary: 'List and filter catalog item variants' })
   @ApiResponse({ status: 200, description: 'Paginated list of item variants' })
   async listVariants(
@@ -61,6 +83,7 @@ export class ProductController {
   }
 
   @Post('products')
+  @RequirePermissions('catalog.product.manage')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create new catalog product and variants (verifies plan maxProducts limit)' })
   async createProduct(
@@ -71,6 +94,7 @@ export class ProductController {
   }
 
   @Put('products/:id')
+  @RequirePermissions('catalog.product.manage')
   @ApiOperation({ summary: 'Update catalog product master details' })
   async updateProduct(
     @Param('id') id: string,
@@ -81,6 +105,7 @@ export class ProductController {
   }
 
   @Post('products/:id/variants')
+  @RequirePermissions('catalog.product.manage')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Add a new variant to an existing product' })
   async addVariant(
@@ -92,6 +117,7 @@ export class ProductController {
   }
 
   @Put('variants/:variantId')
+  @RequirePermissions('catalog.product.manage', 'catalog.pricing.manage')
   @ApiOperation({ summary: 'Update product variant pricing and barcode' })
   async updateVariant(
     @Param('variantId') variantId: string,
