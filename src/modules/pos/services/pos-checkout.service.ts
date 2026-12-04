@@ -221,7 +221,7 @@ export class PosCheckoutService {
         }
         unitCost = Number(explicitBatch.costPrice);
 
-        if (Number(explicitBatch.quantityOnHand) < quantity && !dto.isOfflineSync) {
+        if (Number(explicitBatch.quantityOnHand) < quantity) {
           throw new BadRequestException(
             `Insufficient stock in batch "${explicitBatch.batchNumber}". Available: ${explicitBatch.quantityOnHand}, requested: ${quantity}.`,
           );
@@ -256,7 +256,7 @@ export class PosCheckoutService {
           remainingNeeded = Math.round((remainingNeeded - alloc) * 1000) / 1000;
         }
 
-        if (remainingNeeded > 0 && !dto.isOfflineSync) {
+        if (remainingNeeded > 0) {
           throw new BadRequestException(
             `Insufficient non-expired batch stock in warehouse "${warehouse.name}" for "${variant.sku}". Requested: ${quantity}, short by: ${remainingNeeded}.`,
           );
@@ -431,15 +431,23 @@ export class PosCheckoutService {
       for (const item of computedItems) {
         const variant = variantMap.get(item.variantId)!;
 
-        // Deduct from batches
+        // Deduct from batches atomically (guarding against negative batch stock)
         for (const bDeduct of item.batchesToDeduct) {
-          await tx.productBatch.update({
-            where: { id: bDeduct.id },
+          const batchUpdated = await tx.productBatch.updateMany({
+            where: {
+              id: bDeduct.id,
+              quantityOnHand: { gte: bDeduct.quantity },
+            },
             data: {
               quantityOnHand: { decrement: bDeduct.quantity },
               quantitySold: { increment: bDeduct.quantity },
             },
           });
+          if (batchUpdated.count === 0) {
+            throw new BadRequestException(
+              `Insufficient batch stock in warehouse "${warehouse.name}" for "${variant.sku}".`,
+            );
+          }
         }
 
         const balance = await tx.stockBalance.findUnique({
@@ -454,40 +462,41 @@ export class PosCheckoutService {
 
         const currentOnHand = balance ? Number(balance.quantityOnHand) : 0;
         const currentAllocated = balance ? Number(balance.quantityAllocated) : 0;
+        const currentAvailable = balance
+          ? Number(balance.quantityAvailable)
+          : 0;
 
-        if (currentOnHand < item.quantity) {
-          if (!dto.isOfflineSync) {
-            throw new BadRequestException(
-              `Insufficient stock in warehouse "${warehouse.name}" for "${variant.sku}". Available: ${currentOnHand}, requested: ${item.quantity}.`,
-            );
-          }
+        if (
+          !balance ||
+          currentOnHand < item.quantity ||
+          currentAvailable < item.quantity
+        ) {
+          throw new BadRequestException(
+            `Insufficient stock in warehouse "${warehouse.name}" for "${variant.sku}". Available: ${Math.max(0, Math.min(currentOnHand, currentAvailable))}, requested: ${item.quantity}.`,
+          );
         }
 
         const newOnHand = currentOnHand - item.quantity;
         const newAvailable = Math.max(0, newOnHand - currentAllocated);
 
-        // Update or insert Stock Balance atomically
-        await tx.stockBalance.upsert({
+        // Atomic conditional update to prevent concurrent overselling below 0
+        const balanceUpdated = await tx.stockBalance.updateMany({
           where: {
-            merchantId_warehouseId_variantId: {
-              merchantId,
-              warehouseId,
-              variantId: item.variantId,
-            },
+            id: balance.id,
+            quantityOnHand: { gte: item.quantity },
+            quantityAvailable: { gte: item.quantity },
           },
-          update: {
-            quantityOnHand: newOnHand,
-            quantityAvailable: newAvailable,
-          },
-          create: {
-            merchantId,
-            warehouseId,
-            variantId: item.variantId,
-            quantityOnHand: newOnHand,
-            quantityAllocated: 0,
+          data: {
+            quantityOnHand: { decrement: item.quantity },
             quantityAvailable: newAvailable,
           },
         });
+
+        if (balanceUpdated.count === 0) {
+          throw new BadRequestException(
+            `Insufficient stock in warehouse "${warehouse.name}" for "${variant.sku}".`,
+          );
+        }
 
         // Append Strictly Immutable InventoryMovement Ledger
         await tx.inventoryMovement.create({

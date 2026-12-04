@@ -212,8 +212,9 @@ export class PosReturnsService {
               },
             });
           } else {
+            const currentAllocated = Number(balance.quantityAllocated || 0);
             const newOnHand = Number(balance.quantityOnHand) + calc.quantity;
-            const newAvailable = Number(balance.quantityAvailable) + calc.quantity;
+            const newAvailable = Math.max(0, newOnHand - currentAllocated);
 
             balance = await tx.stockBalance.update({
               where: { id: balance.id },

@@ -477,11 +477,15 @@ export class InventoryService {
             },
           });
         } else {
+          const currentAllocated = Number(balance.quantityAllocated || 0);
+          const newOnHand = Number(balance.quantityOnHand) + addQty;
+          const newAvailable = Math.max(0, newOnHand - currentAllocated);
+
           await tx.stockBalance.update({
             where: { id: balance.id },
             data: {
-              quantityOnHand: { increment: addQty },
-              quantityAvailable: { increment: addQty },
+              quantityOnHand: newOnHand,
+              quantityAvailable: newAvailable,
             },
           });
         }
