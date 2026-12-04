@@ -46,6 +46,12 @@ export class CartItemDto {
   @IsOptional()
   @IsUUID('4')
   batchId?: string;
+
+  @ApiPropertyOptional({ description: 'Optional QuotationItem UUID when converting from a quotation' })
+  @IsOptional()
+  @Transform(({ value }) => (!value || value === '' ? undefined : value))
+  @IsUUID('4')
+  quotationItemId?: string;
 }
 
 export class TenderPaymentDto {
@@ -116,6 +122,12 @@ export class CreateCheckoutDto {
   @IsOptional()
   @IsString()
   clientOperationId?: string;
+
+  @ApiPropertyOptional({ description: 'Optional source Quotation UUID when converting quotation to sale' })
+  @IsOptional()
+  @Transform(({ value }) => (!value || value === '' ? undefined : value))
+  @IsUUID('4')
+  quotationId?: string;
 
   @ApiPropertyOptional({ example: 0, description: 'Additional cart-level discount amount', default: 0 })
   @IsOptional()

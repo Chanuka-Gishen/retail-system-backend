@@ -11,6 +11,7 @@ import {
 } from '../dto/checkout.dto';
 import {
   SaleStatus,
+  QuotationStatus,
   MovementType,
   TenderType,
   CashSessionStatus,
@@ -522,6 +523,7 @@ export class PosCheckoutService {
           cashierId,
           invoiceNumber,
           clientOperationId: dto.clientOperationId?.trim(),
+          quotationId: dto.quotationId || null,
           subtotal,
           taxAmount: totalTax,
           discountAmount,
@@ -579,6 +581,50 @@ export class PosCheckoutService {
           payments: true,
         },
       });
+
+      // 9.2b Update Source Quotation conversion progress if converted from quotation
+      if (dto.quotationId) {
+        const quotation = await tx.quotation.findFirst({
+          where: { id: dto.quotationId, merchantId },
+          include: { items: true },
+        });
+        if (quotation && quotation.status !== QuotationStatus.CANCELLED) {
+          for (const soldItem of dto.items) {
+            const matchQItem = soldItem.quotationItemId
+              ? quotation.items.find((qi) => qi.id === soldItem.quotationItemId)
+              : quotation.items.find(
+                  (qi) =>
+                    qi.variantId === soldItem.variantId &&
+                    Number(qi.convertedQuantity) < Number(qi.quantity),
+                );
+            if (matchQItem) {
+              const nextConv = Math.min(
+                Number(matchQItem.quantity),
+                Math.round((Number(matchQItem.convertedQuantity) + Number(soldItem.quantity)) * 1000) / 1000,
+              );
+              await tx.quotationItem.update({
+                where: { id: matchQItem.id },
+                data: { convertedQuantity: nextConv },
+              });
+              matchQItem.convertedQuantity = new Prisma.Decimal(nextConv);
+            }
+          }
+
+          const allConverted = quotation.items.every(
+            (qi) => Number(qi.convertedQuantity) >= Number(qi.quantity) - 0.0005,
+          );
+          await tx.quotation.update({
+            where: { id: quotation.id },
+            data: {
+              status: allConverted
+                ? QuotationStatus.CONVERTED
+                : QuotationStatus.PARTIALLY_CONVERTED,
+              convertedSaleId: sale.id,
+              convertedAt: new Date(),
+            },
+          });
+        }
+      }
 
       // 9.3 Update Customer Credit Balance & Loyalty Points if customer attached
       if (dto.customerId) {

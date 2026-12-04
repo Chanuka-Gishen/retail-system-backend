@@ -186,6 +186,14 @@ enum SaleStatus {
   VOIDED
 }
 
+enum QuotationStatus {
+  OPEN
+  PARTIALLY_CONVERTED
+  CONVERTED
+  EXPIRED
+  CANCELLED
+}
+
 enum TenderType {
   CASH
   CARD
@@ -314,6 +322,7 @@ model Merchant {
   posTerminals          PosTerminal[]
   cashSessions          CashSession[]
   sales                 Sale[]
+  quotations            Quotation[]
   customerReturns       CustomerReturn[]
   stockBalances         StockBalance[]
   inventoryMovements    InventoryMovement[]
@@ -496,6 +505,7 @@ model MerchantUser {
   openedCashSessions CashSession[] @relation("CashSessionOpenedBy")
   closedCashSessions CashSession[] @relation("CashSessionClosedBy")
   salesCashier       Sale[]        @relation("SaleCashier")
+  quotationsCreated  Quotation[]   @relation("QuotationCreator")
   cashTransactions   CashTransaction[]
 
   @@unique([merchantId, email])
@@ -560,9 +570,10 @@ model Customer {
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
 
-  merchant Merchant         @relation(fields: [merchantId], references: [id], onDelete: Cascade)
-  sales    Sale[]
-  returns  CustomerReturn[]
+  merchant   Merchant         @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  sales      Sale[]
+  quotations Quotation[]
+  returns    CustomerReturn[]
 
   @@unique([merchantId, code])
   @@index([merchantId, phone])
@@ -765,6 +776,7 @@ model ProductVariant {
   batches            ProductBatch[]
   inventoryMovements InventoryMovement[]
   saleItems          SaleItem[]
+  quotationItems     QuotationItem[]
   returnItems        CustomerReturnItem[]
   poItems             PurchaseOrderItem[]
   grnItems            GoodsReceivedNoteItem[]
@@ -802,6 +814,7 @@ model Branch {
   posTerminals     PosTerminal[]
   cashSessions     CashSession[]
   sales                Sale[]
+  quotations           Quotation[]
   customerReturns      CustomerReturn[]
   purchaseOrders       PurchaseOrder[]
   goodsReceivedNotes   GoodsReceivedNote[]
@@ -897,6 +910,7 @@ model Sale {
   status            SaleStatus @default(COMPLETED)
   isOfflineSync     Boolean    @default(false) @map("is_offline_sync")
   syncedAt          DateTime?  @map("synced_at")
+  quotationId       String?    @map("quotation_id") @db.Uuid
   createdAt         DateTime   @default(now()) @map("created_at")
   updatedAt         DateTime   @updatedAt @map("updated_at")
 
@@ -907,6 +921,7 @@ model Sale {
   cashSession CashSession?     @relation(fields: [cashSessionId], references: [id])
   customer    Customer?        @relation(fields: [customerId], references: [id])
   cashier     MerchantUser     @relation("SaleCashier", fields: [cashierId], references: [id])
+  quotation   Quotation?       @relation("QuotationConvertedSales", fields: [quotationId], references: [id])
   items       SaleItem[]
   payments    SalePayment[]
   returns     CustomerReturn[]
@@ -915,6 +930,58 @@ model Sale {
   @@unique([merchantId, clientOperationId])
   @@index([merchantId, branchId, createdAt])
   @@map("sales")
+}
+
+model Quotation {
+  id              String          @id @default(uuid()) @db.Uuid
+  merchantId      String          @map("merchant_id") @db.Uuid
+  branchId        String          @map("branch_id") @db.Uuid
+  warehouseId     String?         @map("warehouse_id") @db.Uuid
+  customerId      String?         @map("customer_id") @db.Uuid
+  createdById     String          @map("created_by_id") @db.Uuid
+  quotationNumber String          @map("quotation_number") @db.VarChar(50)
+  subtotal        Decimal         @db.Decimal(12, 2)
+  taxAmount       Decimal         @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  discountAmount  Decimal         @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  totalAmount     Decimal         @map("total_amount") @db.Decimal(12, 2)
+  status          QuotationStatus @default(OPEN)
+  validUntil      DateTime?       @map("valid_until")
+  notes           String?         @db.Text
+  convertedSaleId String?         @map("converted_sale_id") @db.Uuid
+  convertedAt     DateTime?       @map("converted_at")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  merchant       Merchant        @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  branch         Branch          @relation(fields: [branchId], references: [id])
+  warehouse      Warehouse?      @relation(fields: [warehouseId], references: [id])
+  customer       Customer?       @relation(fields: [customerId], references: [id])
+  createdBy      MerchantUser    @relation("QuotationCreator", fields: [createdById], references: [id])
+  items          QuotationItem[]
+  convertedSales Sale[]          @relation("QuotationConvertedSales")
+
+  @@unique([merchantId, quotationNumber])
+  @@index([merchantId, branchId, status, createdAt])
+  @@map("quotations")
+}
+
+model QuotationItem {
+  id                String   @id @default(uuid()) @db.Uuid
+  quotationId       String   @map("quotation_id") @db.Uuid
+  merchantId        String   @map("merchant_id") @db.Uuid
+  variantId         String   @map("variant_id") @db.Uuid
+  quantity          Decimal  @db.Decimal(12, 3)
+  convertedQuantity Decimal  @default(0) @map("converted_quantity") @db.Decimal(12, 3)
+  unitPrice         Decimal  @map("unit_price") @db.Decimal(12, 2)
+  discountAmount    Decimal  @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  taxAmount         Decimal  @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  lineTotal         Decimal  @map("line_total") @db.Decimal(12, 2)
+  notes             String?  @db.VarChar(255)
+
+  quotation Quotation      @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  variant   ProductVariant @relation(fields: [variantId], references: [id])
+
+  @@map("quotation_items")
 }
 
 model SaleItem {
@@ -1028,6 +1095,7 @@ model Warehouse {
   batches            ProductBatch[]
   inventoryMovements InventoryMovement[]
   sales              Sale[]
+  quotations         Quotation[]
   customerReturns    CustomerReturn[]
   purchaseOrders       PurchaseOrder[]
   purchaseRequisitions PurchaseRequisition[]
