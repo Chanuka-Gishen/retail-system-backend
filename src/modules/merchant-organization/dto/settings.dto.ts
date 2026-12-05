@@ -1,7 +1,13 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsInt, IsNumber, IsOptional, Max, Min } from 'class-validator';
+import { IsEnum, IsInt, IsNumber, IsOptional, Max, Min } from 'class-validator';
+import { MerchantShopType } from '@/common/types';
 
 export class UpdateMerchantSettingsDto {
+  @ApiPropertyOptional({ enum: MerchantShopType, example: MerchantShopType.RETAIL, description: 'Shop business category (RETAIL vs MOBILE_ELECTRONICS)' })
+  @IsOptional()
+  @IsEnum(MerchantShopType)
+  shopType?: MerchantShopType;
+
   @ApiPropertyOptional({ example: 1.0, description: 'Currency value (LKR) of 1 customer loyalty point' })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })

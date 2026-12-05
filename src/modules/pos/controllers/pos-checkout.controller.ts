@@ -13,7 +13,9 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagg
 import { PosCheckoutService } from '../services/pos-checkout.service';
 import {
   CreateCheckoutDto,
+  CreateSalesInvoiceDto,
   ListSalesQueryDto,
+  RecordInvoicePaymentDto,
 } from '../dto/checkout.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
@@ -42,6 +44,33 @@ export class PosCheckoutController {
     @CurrentUser() user: AuthenticatedUserContext,
   ) {
     return this.checkoutService.checkout(user.merchantId!, dto, user.userId);
+  }
+
+  @Post('sales/invoices')
+  @RequirePermissions('pos.sale.create', 'pos.sale.view')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Create a standalone Sales Invoice (no POS session required; supports partial payments)',
+  })
+  async createSalesInvoice(
+    @Body() dto: CreateSalesInvoiceDto,
+    @CurrentUser() user: AuthenticatedUserContext,
+  ) {
+    return this.checkoutService.createSalesInvoice(user.merchantId!, dto, user.userId);
+  }
+
+  @Post('sales/:id/payments')
+  @RequirePermissions('pos.sale.create', 'pos.sale.view')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Record a partial or full installment payment against a PARTIALLY_PAID sales invoice',
+  })
+  async recordInvoicePayment(
+    @Param('id') id: string,
+    @Body() dto: RecordInvoicePaymentDto,
+    @CurrentUser() user: AuthenticatedUserContext,
+  ) {
+    return this.checkoutService.recordInvoicePayment(user.merchantId!, id, dto, user.userId);
   }
 
   @Get('sales')

@@ -17,6 +17,7 @@ export class MerchantSettingsService {
         tradeName: true,
         currency: true,
         timezone: true,
+        shopType: true,
         loyaltyPointValue: true,
         loyaltyEarnAmount: true,
         exchangeVoucherExpiryHours: true,
@@ -34,6 +35,7 @@ export class MerchantSettingsService {
       tradeName: merchant.tradeName,
       currency: merchant.currency,
       timezone: merchant.timezone,
+      shopType: merchant.shopType || 'RETAIL',
       loyaltyPointValue: Number(merchant.loyaltyPointValue ?? 1),
       loyaltyEarnAmount: Number(merchant.loyaltyEarnAmount ?? 100),
       exchangeVoucherExpiryHours: Number(merchant.exchangeVoucherExpiryHours ?? 24),
@@ -45,6 +47,7 @@ export class MerchantSettingsService {
       where: { id: merchantId },
       select: {
         id: true,
+        shopType: true,
         loyaltyPointValue: true,
         loyaltyEarnAmount: true,
         exchangeVoucherExpiryHours: true,
@@ -58,6 +61,7 @@ export class MerchantSettingsService {
       const m = await tx.merchant.update({
         where: { id: merchantId },
         data: {
+          ...(dto.shopType !== undefined ? { shopType: dto.shopType as any } : {}),
           ...(dto.loyaltyPointValue !== undefined ? { loyaltyPointValue: dto.loyaltyPointValue } : {}),
           ...(dto.loyaltyEarnAmount !== undefined ? { loyaltyEarnAmount: dto.loyaltyEarnAmount } : {}),
           ...(dto.exchangeVoucherExpiryHours !== undefined
@@ -71,6 +75,7 @@ export class MerchantSettingsService {
           tradeName: true,
           currency: true,
           timezone: true,
+          shopType: true,
           loyaltyPointValue: true,
           loyaltyEarnAmount: true,
           exchangeVoucherExpiryHours: true,
@@ -86,11 +91,13 @@ export class MerchantSettingsService {
           entityType: 'MerchantSettings',
           entityId: merchantId,
           oldValues: {
+            shopType: existing.shopType,
             loyaltyPointValue: Number(existing.loyaltyPointValue),
             loyaltyEarnAmount: Number(existing.loyaltyEarnAmount),
             exchangeVoucherExpiryHours: existing.exchangeVoucherExpiryHours,
           },
           newValues: {
+            shopType: m.shopType,
             loyaltyPointValue: Number(m.loyaltyPointValue),
             loyaltyEarnAmount: Number(m.loyaltyEarnAmount),
             exchangeVoucherExpiryHours: m.exchangeVoucherExpiryHours,
@@ -108,6 +115,7 @@ export class MerchantSettingsService {
       tradeName: updated.tradeName,
       currency: updated.currency,
       timezone: updated.timezone,
+      shopType: updated.shopType || 'RETAIL',
       loyaltyPointValue: Number(updated.loyaltyPointValue),
       loyaltyEarnAmount: Number(updated.loyaltyEarnAmount),
       exchangeVoucherExpiryHours: Number(updated.exchangeVoucherExpiryHours),

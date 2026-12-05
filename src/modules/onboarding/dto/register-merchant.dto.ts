@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEmail, IsEnum, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
-import { BillingCycle } from '@/common/types';
+import { BillingCycle, MerchantShopType } from '@/common/types';
 
 export class RegisterMerchantDto {
   @ApiProperty({ example: 'Apex Retail Enterprises Ltd' })
@@ -57,6 +57,11 @@ export class RegisterMerchantDto {
   @ApiProperty({ enum: BillingCycle, default: BillingCycle.MONTHLY })
   @IsEnum(BillingCycle, { message: 'Invalid billing cycle' })
   billingCycle!: BillingCycle;
+
+  @ApiPropertyOptional({ enum: MerchantShopType, default: MerchantShopType.RETAIL })
+  @IsOptional()
+  @IsEnum(MerchantShopType, { message: 'Invalid shop type' })
+  shopType?: MerchantShopType;
 
   @ApiPropertyOptional({ example: 'SUMMER2026' })
   @IsOptional()

@@ -89,15 +89,38 @@ export enum GRNStatus {
 
 export enum SaleStatus {
   COMPLETED = 'COMPLETED',
+  PARTIALLY_PAID = 'PARTIALLY_PAID',
   REFUNDED = 'REFUNDED',
   PARTIALLY_REFUNDED = 'PARTIALLY_REFUNDED',
   VOIDED = 'VOIDED',
 }
 
+export enum MerchantShopType {
+  RETAIL = 'RETAIL',
+  MOBILE_ELECTRONICS = 'MOBILE_ELECTRONICS',
+}
+
+export enum CreditNoteStatus {
+  OPEN = 'OPEN',
+  PARTIALLY_APPLIED = 'PARTIALLY_APPLIED',
+  APPLIED = 'APPLIED',
+  VOIDED = 'VOIDED',
+}
+
+export enum TradeInStatus {
+  VALUED = 'VALUED',
+  APPLIED = 'APPLIED',
+  CREDITED = 'CREDITED',
+  CANCELLED = 'CANCELLED',
+}
+
 export enum TenderType {
   CASH = 'CASH',
   CARD = 'CARD',
+  BANK_TRANSFER = 'BANK_TRANSFER',
+  CREDIT = 'CREDIT',
   STORE_CREDIT = 'STORE_CREDIT',
+  TRADE_IN = 'TRADE_IN',
   LOYALTY_POINTS = 'LOYALTY_POINTS',
   SPLIT = 'SPLIT',
 }

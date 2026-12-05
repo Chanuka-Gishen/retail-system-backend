@@ -52,6 +52,18 @@ export class CartItemDto {
   @Transform(({ value }) => (!value || value === '' ? undefined : value))
   @IsUUID('4')
   quotationItemId?: string;
+
+  @ApiPropertyOptional({ description: 'Optional IMEI number captured on this sale line' })
+  @IsOptional()
+  @Transform(({ value }) => (!value || typeof value === 'string' && value.trim() === '' ? undefined : typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  imeiNumber?: string;
+
+  @ApiPropertyOptional({ description: 'Optional Serial number captured on this sale line' })
+  @IsOptional()
+  @Transform(({ value }) => (!value || typeof value === 'string' && value.trim() === '' ? undefined : typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  serialNumber?: string;
 }
 
 export class TenderPaymentDto {
@@ -158,6 +170,103 @@ export class CreateCheckoutDto {
   @IsOptional()
   @IsString()
   completedAt?: string;
+
+  @ApiPropertyOptional({ description: 'Due date for invoice payments' })
+  @IsOptional()
+  @IsString()
+  dueDate?: string;
+
+  @ApiPropertyOptional({ description: 'Invoice notes or trade-in reference' })
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+export class CreateSalesInvoiceDto {
+  @ApiProperty({ description: 'Branch UUID where invoice is issued' })
+  @IsUUID('4')
+  @IsNotEmpty()
+  branchId!: string;
+
+  @ApiPropertyOptional({ description: 'Warehouse UUID for stock deduction (defaults to branch defaultWarehouseId)' })
+  @IsOptional()
+  @Transform(({ value }) => (!value || value === '' ? undefined : value))
+  @IsUUID('4')
+  warehouseId?: string;
+
+  @ApiPropertyOptional({ description: 'Customer UUID (required if partially paid or unpaid)' })
+  @IsOptional()
+  @Transform(({ value }) => (!value || value === '' ? undefined : value))
+  @IsUUID('4')
+  customerId?: string;
+
+  @ApiPropertyOptional({ description: 'Optional custom invoice number (auto-generated sequentially if omitted)' })
+  @IsOptional()
+  @Transform(({ value }) => (!value || (typeof value === 'string' && value.trim() === '') ? undefined : typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  invoiceNumber?: string;
+
+  @ApiPropertyOptional({ example: 0, default: 0 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  cartDiscountAmount?: number = 0;
+
+  @ApiPropertyOptional({ description: 'Payment due date ISO string' })
+  @IsOptional()
+  @IsString()
+  dueDate?: string;
+
+  @ApiPropertyOptional({ description: 'Optional notes / terms' })
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @ApiPropertyOptional({ description: 'Optional source quotation UUID' })
+  @IsOptional()
+  @Transform(({ value }) => (!value || value === '' ? undefined : value))
+  @IsUUID('4')
+  quotationId?: string;
+
+  @ApiProperty({ type: [CartItemDto], description: 'Invoice line items' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => CartItemDto)
+  items!: CartItemDto[];
+
+  @ApiPropertyOptional({ type: [TenderPaymentDto], description: 'Initial payments (empty or less than total creates PARTIALLY_PAID invoice)' })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TenderPaymentDto)
+  payments?: TenderPaymentDto[];
+}
+
+export class RecordInvoicePaymentDto {
+  @ApiPropertyOptional({ type: [TenderPaymentDto], description: 'Payment tender breakdown for installment' })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TenderPaymentDto)
+  payments?: TenderPaymentDto[];
+
+  @ApiPropertyOptional({ description: 'Optional CustomerCreditNote UUID to apply toward this invoice balance' })
+  @IsOptional()
+  @Transform(({ value }) => (!value || value === '' ? undefined : value))
+  @IsUUID('4')
+  creditNoteId?: string;
+
+  @ApiPropertyOptional({ description: 'Optional amount from the credit note to apply (defaults to min(remainingNote, invoiceDue))' })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  creditNoteAmount?: number;
+
+  @ApiPropertyOptional({ description: 'Payment notes' })
+  @IsOptional()
+  @IsString()
+  notes?: string;
 }
 
 export class ListSalesQueryDto {
@@ -200,6 +309,20 @@ export class ListSalesQueryDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  @ApiPropertyOptional({ description: 'Filter by source channel (POS, INVOICE, TRADE_IN)' })
+  @IsOptional()
+  @Transform(({ value }) => (!value || value === '' ? undefined : value))
+  @IsString()
+  sourceChannel?: string;
+
+  @ApiPropertyOptional({
+    description: 'Period preset filter: TODAY, YESTERDAY, DAYS_7, DAYS_30, THIS_WEEK, WEEKS_4, WEEKS_12, THIS_MONTH, MONTHS_3, MONTHS_6, THIS_YEAR',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (!value || value === '' ? undefined : value))
+  @IsString()
+  period?: string;
 
   @ApiPropertyOptional({ description: 'Start date ISO string' })
   @IsOptional()

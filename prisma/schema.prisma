@@ -181,9 +181,29 @@ enum SupplierLedgerTransactionType {
 
 enum SaleStatus {
   COMPLETED
+  PARTIALLY_PAID
   REFUNDED
   PARTIALLY_REFUNDED
   VOIDED
+}
+
+enum MerchantShopType {
+  RETAIL
+  MOBILE_ELECTRONICS
+}
+
+enum CreditNoteStatus {
+  OPEN
+  PARTIALLY_APPLIED
+  APPLIED
+  VOIDED
+}
+
+enum TradeInStatus {
+  VALUED
+  APPLIED
+  CREDITED
+  CANCELLED
 }
 
 enum QuotationStatus {
@@ -197,8 +217,10 @@ enum QuotationStatus {
 enum TenderType {
   CASH
   CARD
+  BANK_TRANSFER
   CREDIT
   STORE_CREDIT
+  TRADE_IN
   LOYALTY_POINTS
   SPLIT
 }
@@ -284,14 +306,15 @@ model Merchant {
   approvedAt      DateTime?      @map("approved_at")
   approvedById    String?        @map("approved_by_id") @db.Uuid
   suspendedReason String?        @map("suspended_reason") @db.Text
-  currency                   String         @default("LKR") @db.VarChar(3)
-  timezone                   String         @default("Asia/Colombo") @db.VarChar(50)
-  logoUrl                    String?        @map("logo_url") @db.VarChar(500)
-  loyaltyPointValue          Decimal        @default(1) @map("loyalty_point_value") @db.Decimal(10, 2)
-  loyaltyEarnAmount          Decimal        @default(100) @map("loyalty_earn_amount") @db.Decimal(10, 2)
-  exchangeVoucherExpiryHours Int            @default(24) @map("exchange_voucher_expiry_hours")
-  createdAt                  DateTime       @default(now()) @map("created_at")
-  updatedAt       DateTime       @updatedAt @map("updated_at")
+  currency                   String           @default("LKR") @db.VarChar(3)
+  timezone                   String           @default("Asia/Colombo") @db.VarChar(50)
+  logoUrl                    String?          @map("logo_url") @db.VarChar(500)
+  shopType                   MerchantShopType @default(RETAIL) @map("shop_type")
+  loyaltyPointValue          Decimal          @default(1) @map("loyalty_point_value") @db.Decimal(10, 2)
+  loyaltyEarnAmount          Decimal          @default(100) @map("loyalty_earn_amount") @db.Decimal(10, 2)
+  exchangeVoucherExpiryHours Int              @default(24) @map("exchange_voucher_expiry_hours")
+  createdAt                  DateTime         @default(now()) @map("created_at")
+  updatedAt                  DateTime         @updatedAt @map("updated_at")
 
   approvedBy PlatformUser? @relation("PlatformUserApprovedMerchants", fields: [approvedById], references: [id])
 
@@ -323,6 +346,8 @@ model Merchant {
   cashSessions          CashSession[]
   sales                 Sale[]
   quotations            Quotation[]
+  creditNotes           CustomerCreditNote[]
+  tradeIns              TradeIn[]
   customerReturns       CustomerReturn[]
   stockBalances         StockBalance[]
   inventoryMovements    InventoryMovement[]
@@ -504,8 +529,10 @@ model MerchantUser {
 
   openedCashSessions CashSession[] @relation("CashSessionOpenedBy")
   closedCashSessions CashSession[] @relation("CashSessionClosedBy")
-  salesCashier       Sale[]        @relation("SaleCashier")
-  quotationsCreated  Quotation[]   @relation("QuotationCreator")
+  salesCashier       Sale[]               @relation("SaleCashier")
+  quotationsCreated  Quotation[]          @relation("QuotationCreator")
+  creditNotesCreated CustomerCreditNote[] @relation("CreditNoteCreator")
+  tradeInsCreated    TradeIn[]            @relation("TradeInCreator")
   cashTransactions   CashTransaction[]
 
   @@unique([merchantId, email])
@@ -570,10 +597,12 @@ model Customer {
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
 
-  merchant   Merchant         @relation(fields: [merchantId], references: [id], onDelete: Cascade)
-  sales      Sale[]
-  quotations Quotation[]
-  returns    CustomerReturn[]
+  merchant    Merchant             @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  sales       Sale[]
+  quotations  Quotation[]
+  creditNotes CustomerCreditNote[]
+  tradeIns    TradeIn[]
+  returns     CustomerReturn[]
 
   @@unique([merchantId, code])
   @@index([merchantId, phone])
@@ -732,8 +761,9 @@ model Product {
   code         String   @db.VarChar(50)
   name         String   @db.VarChar(255)
   description  String?  @db.Text
-  hasVariants     Boolean  @default(false) @map("has_variants")
-  unit            String   @default("PCS") @db.VarChar(20)
+  hasVariants        Boolean  @default(false) @map("has_variants")
+  itemIdentifierType String   @default("SKU") @map("item_identifier_type") @db.VarChar(30)
+  unit               String   @default("PCS") @db.VarChar(20)
   piecesPerCarton Int      @default(1) @map("pieces_per_carton")
   imageUrl        String?  @map("image_url") @db.VarChar(500)
   isActive     Boolean  @default(true) @map("is_active")
@@ -757,6 +787,8 @@ model ProductVariant {
   merchantId      String   @map("merchant_id") @db.Uuid
   sku             String   @db.VarChar(100)
   barcode         String?  @db.VarChar(100)
+  imeiNumber      String?  @map("imei_number") @db.VarChar(100)
+  serialNumber    String?  @map("serial_number") @db.VarChar(100)
   variantName     String   @map("variant_name") @db.VarChar(255)
   attributeValues Json?    @map("attribute_values") // e.g. {"Size": "L", "Color": "Blue"}
   costPrice       Decimal  @default(0) @map("cost_price") @db.Decimal(12, 2)
@@ -775,19 +807,24 @@ model ProductVariant {
   stockBalances      StockBalance[]
   batches            ProductBatch[]
   inventoryMovements InventoryMovement[]
-  saleItems          SaleItem[]
-  quotationItems     QuotationItem[]
-  returnItems        CustomerReturnItem[]
-  poItems             PurchaseOrderItem[]
-  grnItems            GoodsReceivedNoteItem[]
-  requisitionItems    PurchaseRequisitionItem[]
-  invoiceItems        SupplierInvoiceItem[]
-  supplierReturnItems SupplierReturnItem[]
-  adjustmentItems     StockAdjustmentItem[]
-  transferItems      StockTransferItem[]
+  saleItems             SaleItem[]
+  quotationItems        QuotationItem[]
+  creditNoteItems       CustomerCreditNoteItem[]
+  tradeInsReceived      TradeIn[]                 @relation("TradeInReceivedVariant")
+  tradeInsTargetVariant TradeIn[]                 @relation("TradeInTargetVariant")
+  returnItems           CustomerReturnItem[]
+  poItems               PurchaseOrderItem[]
+  grnItems              GoodsReceivedNoteItem[]
+  requisitionItems      PurchaseRequisitionItem[]
+  invoiceItems          SupplierInvoiceItem[]
+  supplierReturnItems   SupplierReturnItem[]
+  adjustmentItems       StockAdjustmentItem[]
+  transferItems         StockTransferItem[]
 
   @@unique([merchantId, sku])
   @@index([merchantId, barcode])
+  @@index([merchantId, imeiNumber])
+  @@index([merchantId, serialNumber])
   @@map("product_variants")
 }
 
@@ -815,6 +852,8 @@ model Branch {
   cashSessions     CashSession[]
   sales                Sale[]
   quotations           Quotation[]
+  creditNotes          CustomerCreditNote[]
+  tradeIns             TradeIn[]
   customerReturns      CustomerReturn[]
   purchaseOrders       PurchaseOrder[]
   goodsReceivedNotes   GoodsReceivedNote[]
@@ -908,23 +947,29 @@ model Sale {
   paidAmount        Decimal    @map("paid_amount") @db.Decimal(12, 2)
   changeGiven       Decimal    @default(0) @map("change_given") @db.Decimal(12, 2)
   status            SaleStatus @default(COMPLETED)
+  sourceChannel     String     @default("POS") @map("source_channel") @db.VarChar(30)
+  dueDate           DateTime?  @map("due_date")
+  notes             String?    @db.Text
   isOfflineSync     Boolean    @default(false) @map("is_offline_sync")
   syncedAt          DateTime?  @map("synced_at")
   quotationId       String?    @map("quotation_id") @db.Uuid
   createdAt         DateTime   @default(now()) @map("created_at")
   updatedAt         DateTime   @updatedAt @map("updated_at")
 
-  merchant    Merchant         @relation(fields: [merchantId], references: [id], onDelete: Cascade)
-  branch      Branch           @relation(fields: [branchId], references: [id])
-  warehouse   Warehouse        @relation(fields: [warehouseId], references: [id])
-  posTerminal PosTerminal?     @relation(fields: [posTerminalId], references: [id])
-  cashSession CashSession?     @relation(fields: [cashSessionId], references: [id])
-  customer    Customer?        @relation(fields: [customerId], references: [id])
-  cashier     MerchantUser     @relation("SaleCashier", fields: [cashierId], references: [id])
-  quotation   Quotation?       @relation("QuotationConvertedSales", fields: [quotationId], references: [id])
-  items       SaleItem[]
-  payments    SalePayment[]
-  returns     CustomerReturn[]
+  merchant           Merchant             @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  branch             Branch               @relation(fields: [branchId], references: [id])
+  warehouse          Warehouse            @relation(fields: [warehouseId], references: [id])
+  posTerminal        PosTerminal?         @relation(fields: [posTerminalId], references: [id])
+  cashSession        CashSession?         @relation(fields: [cashSessionId], references: [id])
+  customer           Customer?            @relation(fields: [customerId], references: [id])
+  cashier            MerchantUser         @relation("SaleCashier", fields: [cashierId], references: [id])
+  quotation          Quotation?           @relation("QuotationConvertedSales", fields: [quotationId], references: [id])
+  items              SaleItem[]
+  payments           SalePayment[]
+  returns            CustomerReturn[]
+  creditNotes        CustomerCreditNote[]
+  tradeInsOriginated TradeIn[]            @relation("TradeInOriginalSale")
+  tradeInsApplied    TradeIn[]            @relation("TradeInTargetSale")
 
   @@unique([merchantId, invoiceNumber])
   @@unique([merchantId, clientOperationId])
@@ -999,6 +1044,8 @@ model SaleItem {
   returnedQuantity Decimal       @default(0) @map("returned_quantity") @db.Decimal(12, 3)
   batchId          String?       @map("batch_id") @db.Uuid
   batchNumber      String?       @map("batch_number") @db.VarChar(100)
+  imeiNumber       String?       @map("imei_number") @db.VarChar(100)
+  serialNumber     String?       @map("serial_number") @db.VarChar(100)
   expiryDate       DateTime?     @map("expiry_date")
 
   sale    Sale                 @relation(fields: [saleId], references: [id], onDelete: Cascade)
@@ -1094,9 +1141,11 @@ model Warehouse {
   stockBalances      StockBalance[]
   batches            ProductBatch[]
   inventoryMovements InventoryMovement[]
-  sales              Sale[]
-  quotations         Quotation[]
-  customerReturns    CustomerReturn[]
+  sales                Sale[]
+  quotations           Quotation[]
+  creditNotes          CustomerCreditNote[]
+  tradeIns             TradeIn[]
+  customerReturns      CustomerReturn[]
   purchaseOrders       PurchaseOrder[]
   purchaseRequisitions PurchaseRequisition[]
   grns                 GoodsReceivedNote[]
@@ -1798,4 +1847,110 @@ model OfflineSyncItem {
 
   @@index([clientOperationId])
   @@map("offline_sync_items")
+}
+
+// =========================================================================
+// SALES CREDIT NOTES & DEVICE TRADE-INS
+// =========================================================================
+
+model CustomerCreditNote {
+  id               String           @id @default(uuid()) @db.Uuid
+  merchantId       String           @map("merchant_id") @db.Uuid
+  branchId         String           @map("branch_id") @db.Uuid
+  warehouseId      String?          @map("warehouse_id") @db.Uuid
+  customerId       String?          @map("customer_id") @db.Uuid
+  saleId           String?          @map("sale_id") @db.Uuid
+  createdById      String           @map("created_by_id") @db.Uuid
+  creditNoteNumber String           @map("credit_note_number") @db.VarChar(50)
+  sourceType       String           @default("SALES_ADJUSTMENT") @map("source_type") @db.VarChar(30) // SALES_ADJUSTMENT, RETURN, TRADE_IN
+  reason           String?          @db.Text
+  subtotal         Decimal          @db.Decimal(12, 2)
+  taxAmount        Decimal          @default(0) @map("tax_amount") @db.Decimal(12, 2)
+  totalAmount      Decimal          @map("total_amount") @db.Decimal(12, 2)
+  appliedAmount    Decimal          @default(0) @map("applied_amount") @db.Decimal(12, 2)
+  remainingAmount  Decimal          @map("remaining_amount") @db.Decimal(12, 2)
+  status           CreditNoteStatus @default(OPEN)
+  issuedAt         DateTime         @default(now()) @map("issued_at")
+  expiresAt        DateTime?        @map("expires_at")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  merchant  Merchant                 @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  branch    Branch                   @relation(fields: [branchId], references: [id])
+  warehouse Warehouse?               @relation(fields: [warehouseId], references: [id])
+  customer  Customer?                @relation(fields: [customerId], references: [id])
+  sale      Sale?                    @relation(fields: [saleId], references: [id])
+  createdBy MerchantUser             @relation("CreditNoteCreator", fields: [createdById], references: [id])
+  items     CustomerCreditNoteItem[]
+  tradeIn   TradeIn?
+
+  @@unique([merchantId, creditNoteNumber])
+  @@index([merchantId, customerId, status])
+  @@index([merchantId, createdAt])
+  @@map("customer_credit_notes")
+}
+
+model CustomerCreditNoteItem {
+  id                String   @id @default(uuid()) @db.Uuid
+  creditNoteId      String   @map("credit_note_id") @db.Uuid
+  merchantId        String   @map("merchant_id") @db.Uuid
+  variantId         String?  @map("variant_id") @db.Uuid
+  description       String   @db.VarChar(255)
+  imeiNumber        String?  @map("imei_number") @db.VarChar(100)
+  serialNumber      String?  @map("serial_number") @db.VarChar(100)
+  quantity          Decimal  @default(1) @db.Decimal(12, 3)
+  unitPrice         Decimal  @map("unit_price") @db.Decimal(12, 2)
+  lineTotal         Decimal  @map("line_total") @db.Decimal(12, 2)
+  restockToInventory Boolean @default(false) @map("restock_to_inventory")
+
+  creditNote CustomerCreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
+  variant    ProductVariant?    @relation(fields: [variantId], references: [id])
+
+  @@map("customer_credit_note_items")
+}
+
+model TradeIn {
+  id                 String        @id @default(uuid()) @db.Uuid
+  merchantId         String        @map("merchant_id") @db.Uuid
+  branchId           String        @map("branch_id") @db.Uuid
+  warehouseId        String        @map("warehouse_id") @db.Uuid
+  customerId         String?       @map("customer_id") @db.Uuid
+  originalSaleId     String?       @map("original_sale_id") @db.Uuid
+  receivedVariantId  String?       @map("received_variant_id") @db.Uuid
+  targetVariantId    String?       @map("target_variant_id") @db.Uuid
+  targetSaleId       String?       @map("target_sale_id") @db.Uuid
+  creditNoteId       String?       @unique @map("credit_note_id") @db.Uuid
+  createdById        String        @map("created_by_id") @db.Uuid
+  tradeInNumber      String        @map("trade_in_number") @db.VarChar(50)
+  itemName           String        @map("item_name") @db.VarChar(255)
+  itemCode           String?       @map("item_code") @db.VarChar(100)
+  imeiNumber         String?       @map("imei_number") @db.VarChar(100)
+  serialNumber       String?       @map("serial_number") @db.VarChar(100)
+  conditionGrade     String        @default("GOOD") @map("condition_grade") @db.VarChar(50)
+  conditionNotes     String?       @map("condition_notes") @db.Text
+  quantity           Decimal       @default(1) @db.Decimal(12, 3)
+  originalSoldPrice  Decimal?      @map("original_sold_price") @db.Decimal(12, 2)
+  tradeInValue       Decimal       @map("trade_in_value") @db.Decimal(12, 2)
+  resaleSellingPrice Decimal       @map("resale_selling_price") @db.Decimal(12, 2)
+  restockedBatchNo   String?       @map("restocked_batch_no") @db.VarChar(100)
+  status             TradeInStatus @default(VALUED)
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  merchant        Merchant            @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  branch          Branch              @relation(fields: [branchId], references: [id])
+  warehouse       Warehouse           @relation(fields: [warehouseId], references: [id])
+  customer        Customer?           @relation(fields: [customerId], references: [id])
+  originalSale    Sale?               @relation("TradeInOriginalSale", fields: [originalSaleId], references: [id])
+  receivedVariant ProductVariant?     @relation("TradeInReceivedVariant", fields: [receivedVariantId], references: [id])
+  targetVariant   ProductVariant?     @relation("TradeInTargetVariant", fields: [targetVariantId], references: [id])
+  targetSale      Sale?               @relation("TradeInTargetSale", fields: [targetSaleId], references: [id])
+  creditNote      CustomerCreditNote? @relation(fields: [creditNoteId], references: [id])
+  createdBy       MerchantUser        @relation("TradeInCreator", fields: [createdById], references: [id])
+
+  @@unique([merchantId, tradeInNumber])
+  @@index([merchantId, imeiNumber])
+  @@index([merchantId, serialNumber])
+  @@index([merchantId, createdAt])
+  @@map("trade_ins")
 }

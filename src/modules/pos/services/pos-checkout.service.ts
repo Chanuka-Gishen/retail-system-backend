@@ -7,11 +7,14 @@ import { randomUUID } from 'crypto';
 import { DatabaseService } from '../../database/database.service';
 import {
   CreateCheckoutDto,
+  CreateSalesInvoiceDto,
   ListSalesQueryDto,
+  RecordInvoicePaymentDto,
 } from '../dto/checkout.dto';
 import {
   SaleStatus,
   QuotationStatus,
+  CreditNoteStatus,
   MovementType,
   TenderType,
   CashSessionStatus,
@@ -23,7 +26,44 @@ import { generateSequentialCode } from '../../../common/utils/sequence';
 export class PosCheckoutService {
   constructor(private db: DatabaseService) {}
 
-  async checkout(merchantId: string, dto: CreateCheckoutDto, cashierId: string) {
+  async createSalesInvoice(
+    merchantId: string,
+    dto: CreateSalesInvoiceDto,
+    cashierId: string,
+  ) {
+    return this.checkout(
+      merchantId,
+      {
+        branchId: dto.branchId,
+        warehouseId: dto.warehouseId,
+        customerId: dto.customerId,
+        invoiceNumber: dto.invoiceNumber,
+        quotationId: dto.quotationId,
+        cartDiscountAmount: dto.cartDiscountAmount ?? 0,
+        dueDate: dto.dueDate,
+        notes: dto.notes,
+        items: dto.items,
+        payments: dto.payments ?? [],
+      },
+      cashierId,
+      {
+        allowPartialPayment: true,
+        sourceChannel: 'INVOICE',
+      },
+    );
+  }
+
+  async checkout(
+    merchantId: string,
+    dto: CreateCheckoutDto,
+    cashierId: string,
+    options?: {
+      allowPartialPayment?: boolean;
+      sourceChannel?: string;
+    },
+  ) {
+    const allowPartialPayment = Boolean(options?.allowPartialPayment);
+    const sourceChannel = options?.sourceChannel || 'POS';
     // 1. Idempotency Check (clientOperationId)
     if (dto.clientOperationId) {
       const existingSale = await this.db.sale.findUnique({
@@ -100,35 +140,39 @@ export class PosCheckoutService {
       throw new NotFoundException(`No active warehouse found for merchant ${merchantId}.`);
     }
 
-    // 4. Resolve Cash Drawer Session
+    // 4. Resolve Cash Drawer Session (only for POS channel; Back-office invoices don't require cash sessions)
     let cashSessionId = dto.cashSessionId;
-    if (!cashSessionId) {
-      // Auto-detect open session for terminal or cashier
-      const activeSession = await this.db.cashSession.findFirst({
-        where: {
-          merchantId,
-          branchId: branch.id,
-          status: CashSessionStatus.OPEN,
-          ...(dto.posTerminalId
-            ? { posTerminalId: dto.posTerminalId }
-            : { openedById: cashierId }),
-        },
-      });
-      if (activeSession) {
-        cashSessionId = activeSession.id;
+    if (sourceChannel === 'POS') {
+      if (!cashSessionId) {
+        // Auto-detect open session for terminal or cashier
+        const activeSession = await this.db.cashSession.findFirst({
+          where: {
+            merchantId,
+            branchId: branch.id,
+            status: CashSessionStatus.OPEN,
+            ...(dto.posTerminalId
+              ? { posTerminalId: dto.posTerminalId }
+              : { openedById: cashierId }),
+          },
+        });
+        if (activeSession) {
+          cashSessionId = activeSession.id;
+        }
+      } else {
+        const session = await this.db.cashSession.findFirst({
+          where: { id: cashSessionId, merchantId },
+        });
+        if (!session) {
+          if (!dto.isOfflineSync) {
+            throw new BadRequestException(`Specified cash session ${cashSessionId} not found.`);
+          }
+          cashSessionId = undefined;
+        } else if (session.status !== CashSessionStatus.OPEN && !dto.isOfflineSync) {
+          throw new BadRequestException(`Specified cash session ${cashSessionId} is not in OPEN status.`);
+        }
       }
     } else {
-      const session = await this.db.cashSession.findFirst({
-        where: { id: cashSessionId, merchantId },
-      });
-      if (!session) {
-        if (!dto.isOfflineSync) {
-          throw new BadRequestException(`Specified cash session ${cashSessionId} not found.`);
-        }
-        cashSessionId = undefined;
-      } else if (session.status !== CashSessionStatus.OPEN && !dto.isOfflineSync) {
-        throw new BadRequestException(`Specified cash session ${cashSessionId} is not in OPEN status.`);
-      }
+      cashSessionId = undefined;
     }
 
     // 5. Load and Validate Catalog Variants with Batches
@@ -176,6 +220,8 @@ export class PosCheckoutService {
       lineTotal: number;
       batchId?: string;
       batchNumber?: string;
+      imeiNumber?: string;
+      serialNumber?: string;
       expiryDate?: Date | null;
       batchesToDeduct: Array<{ id: string; quantity: number }>;
     }> = [];
@@ -319,6 +365,8 @@ export class PosCheckoutService {
         lineTotal,
         batchId: selectedBatchId,
         batchNumber: selectedBatchNumber,
+        imeiNumber: item.imeiNumber?.trim() || variant.imeiNumber || undefined,
+        serialNumber: item.serialNumber?.trim() || variant.serialNumber || undefined,
         expiryDate: selectedExpiryDate,
         batchesToDeduct,
       });
@@ -330,10 +378,11 @@ export class PosCheckoutService {
     subtotal = Math.round(subtotal * 100) / 100;
     totalTax = Math.round(totalTax * 100) / 100;
 
-    // 7. Validate Payments & Calculate Change
+    // 7. Validate Payments & Calculate Change / Partial Invoice Balance Due
+    const inputPayments = dto.payments || [];
     let totalPaid = 0;
     let hasCashPayment = false;
-    for (const p of dto.payments) {
+    for (const p of inputPayments) {
       totalPaid += Number(p.amount);
       if (p.tenderType === TenderType.CASH) {
         hasCashPayment = true;
@@ -341,13 +390,24 @@ export class PosCheckoutService {
     }
     totalPaid = Math.round(totalPaid * 100) / 100;
 
-    if (totalPaid < totalAmount) {
+    if (!allowPartialPayment && totalPaid < totalAmount) {
       throw new BadRequestException(
         `Insufficient payment tendered. Total due: LKR ${totalAmount.toFixed(2)}, total paid: LKR ${totalPaid.toFixed(2)}.`,
       );
     }
 
-    const changeGiven = totalPaid > totalAmount && hasCashPayment ? Math.round((totalPaid - totalAmount) * 100) / 100 : 0;
+    const isPartiallyPaidInvoice = allowPartialPayment && totalPaid + 0.005 < totalAmount;
+    const unpaidInvoiceBalance = isPartiallyPaidInvoice
+      ? Math.max(0, Math.round((totalAmount - totalPaid) * 100) / 100)
+      : 0;
+    const saleStatus: SaleStatus = isPartiallyPaidInvoice
+      ? SaleStatus.PARTIALLY_PAID
+      : SaleStatus.COMPLETED;
+
+    const changeGiven =
+      !isPartiallyPaidInvoice && totalPaid > totalAmount && hasCashPayment
+        ? Math.round((totalPaid - totalAmount) * 100) / 100
+        : 0;
     const paidAmount = totalPaid;
 
     // 7.5 Load Merchant Settings & Validate Customer Credit Limit + Loyalty Redemption
@@ -358,20 +418,26 @@ export class PosCheckoutService {
     const loyaltyPointValue = Math.max(0.01, Number(merchantConfig?.loyaltyPointValue ?? 1));
     const loyaltyEarnAmount = Math.max(1, Number(merchantConfig?.loyaltyEarnAmount ?? 100));
 
-    const creditAmountRequested = dto.payments
+    const creditAmountRequested = inputPayments
       .filter((p) => p.tenderType === TenderType.CREDIT)
       .reduce((sum, p) => sum + Number(p.amount), 0);
 
-    const loyaltyAmountRequested = dto.payments
+    const loyaltyAmountRequested = inputPayments
       .filter((p) => p.tenderType === TenderType.LOYALTY_POINTS)
       .reduce((sum, p) => sum + Number(p.amount), 0);
 
-    if ((creditAmountRequested > 0 || loyaltyAmountRequested > 0) && !dto.customerId) {
-      throw new BadRequestException('A registered customer must be attached to use Customer Credit or Loyalty Points.');
+    const totalCreditExposure = Math.round((creditAmountRequested + unpaidInvoiceBalance) * 100) / 100;
+
+    if ((creditAmountRequested > 0 || loyaltyAmountRequested > 0 || unpaidInvoiceBalance > 0) && !dto.customerId) {
+      throw new BadRequestException(
+        unpaidInvoiceBalance > 0
+          ? 'A registered customer must be attached to issue a partially paid or unpaid sales invoice.'
+          : 'A registered customer must be attached to use Customer Credit or Loyalty Points.',
+      );
     }
 
     let loyaltyPointsToDeduct = 0;
-    if (dto.customerId && (creditAmountRequested > 0 || loyaltyAmountRequested > 0)) {
+    if (dto.customerId && (totalCreditExposure > 0 || loyaltyAmountRequested > 0)) {
       const cust = await this.db.customer.findFirst({
         where: { id: dto.customerId, merchantId },
       });
@@ -379,18 +445,18 @@ export class PosCheckoutService {
         throw new NotFoundException(`Customer ${dto.customerId} not found.`);
       }
 
-      if (creditAmountRequested > 0) {
+      if (totalCreditExposure > 0) {
         const creditLimit = Number(cust.creditLimit || 0);
         const currentBalance = Number(cust.outstandingBalance || 0);
         if (creditLimit <= 0) {
           throw new BadRequestException(
-            `Customer "${cust.name}" has no approved credit limit (LKR 0.00). Credit payment is not allowed.`,
+            `Customer "${cust.name}" has no approved credit limit (LKR 0.00). Credit or partial balance invoices require an approved credit limit.`,
           );
         }
-        if (currentBalance + creditAmountRequested > creditLimit + 0.001) {
+        if (currentBalance + totalCreditExposure > creditLimit + 0.001) {
           const availableCredit = Math.max(0, creditLimit - currentBalance);
           throw new BadRequestException(
-            `Customer credit limit exceeded for "${cust.name}"! Requested credit: LKR ${creditAmountRequested.toFixed(2)}, available credit: LKR ${availableCredit.toFixed(2)} (Limit: LKR ${creditLimit.toFixed(2)}, Balance: LKR ${currentBalance.toFixed(2)}).`,
+            `Customer credit limit exceeded for "${cust.name}"! Requested balance: LKR ${totalCreditExposure.toFixed(2)}, available credit: LKR ${availableCredit.toFixed(2)} (Limit: LKR ${creditLimit.toFixed(2)}, Balance: LKR ${currentBalance.toFixed(2)}).`,
           );
         }
       }
@@ -539,7 +605,10 @@ export class PosCheckoutService {
           totalAmount,
           paidAmount,
           changeGiven,
-          status: SaleStatus.COMPLETED,
+          status: saleStatus,
+          sourceChannel,
+          dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
+          notes: dto.notes?.trim() || null,
           isOfflineSync: dto.isOfflineSync ?? false,
           syncedAt: dto.isOfflineSync ? new Date() : null,
           createdAt: dto.completedAt ? new Date(dto.completedAt) : new Date(),
@@ -555,11 +624,13 @@ export class PosCheckoutService {
               lineTotal: ci.lineTotal,
               batchId: ci.batchId,
               batchNumber: ci.batchNumber,
+              imeiNumber: ci.imeiNumber,
+              serialNumber: ci.serialNumber,
               expiryDate: ci.expiryDate,
             })),
           },
           payments: {
-            create: dto.payments.map((p) => ({
+            create: inputPayments.map((p) => ({
               merchantId,
               tenderType: p.tenderType,
               amount: p.amount,
@@ -581,6 +652,8 @@ export class PosCheckoutService {
                   id: true,
                   sku: true,
                   barcode: true,
+                  imeiNumber: true,
+                  serialNumber: true,
                   variantName: true,
                   product: { select: { id: true, name: true, unit: true } },
                 },
@@ -637,15 +710,15 @@ export class PosCheckoutService {
 
       // 9.3 Update Customer Credit Balance & Loyalty Points if customer attached
       if (dto.customerId) {
-        const earnedPoints = Math.floor(totalAmount / loyaltyEarnAmount);
+        const earnedPoints = Math.floor(Math.min(totalPaid, totalAmount) / loyaltyEarnAmount);
         const netPointsDelta = earnedPoints - loyaltyPointsToDeduct;
 
-        if (creditAmountRequested > 0 || netPointsDelta !== 0) {
+        if (totalCreditExposure > 0 || netPointsDelta !== 0) {
           await tx.customer.update({
             where: { id: dto.customerId },
             data: {
-              ...(creditAmountRequested > 0
-                ? { outstandingBalance: { increment: creditAmountRequested } }
+              ...(totalCreditExposure > 0
+                ? { outstandingBalance: { increment: totalCreditExposure } }
                 : {}),
               ...(netPointsDelta > 0
                 ? { loyaltyPoints: { increment: netPointsDelta } }
@@ -658,7 +731,7 @@ export class PosCheckoutService {
       }
 
       // 9.4 Process Store Credit / Exchange Voucher Redemption
-      for (const p of dto.payments) {
+      for (const p of inputPayments) {
         if (p.tenderType === TenderType.STORE_CREDIT && p.referenceNumber) {
           const voucherCode = p.referenceNumber.trim().toUpperCase();
           const voucher = await tx.customerReturn.findFirst({
@@ -683,12 +756,278 @@ export class PosCheckoutService {
                 voucherRedeemedSaleId: sale.id,
               },
             });
+          } else {
+            const cn = await tx.customerCreditNote.findFirst({
+              where: {
+                merchantId,
+                creditNoteNumber: voucherCode,
+              },
+            });
+            if (cn && cn.status !== CreditNoteStatus.VOIDED && Number(cn.remainingAmount) > 0) {
+              const currentRemaining = Number(cn.remainingAmount);
+              const appliedAmt = Math.min(Number(p.amount), currentRemaining);
+              const nextApplied = Math.round((Number(cn.appliedAmount) + appliedAmt) * 100) / 100;
+              const nextRemaining = Math.max(0, Math.round((Number(cn.totalAmount) - nextApplied) * 100) / 100);
+              await tx.customerCreditNote.update({
+                where: { id: cn.id },
+                data: {
+                  appliedAmount: nextApplied,
+                  remainingAmount: nextRemaining,
+                  status: nextRemaining <= 0.005 ? CreditNoteStatus.APPLIED : CreditNoteStatus.PARTIALLY_APPLIED,
+                },
+              });
+            }
           }
         }
       }
 
       return sale;
     });
+  }
+
+  async recordInvoicePayment(
+    merchantId: string,
+    saleId: string,
+    dto: RecordInvoicePaymentDto,
+    actorId: string,
+  ) {
+    const sale = await this.db.sale.findFirst({
+      where: { id: saleId, merchantId },
+      include: { customer: true, payments: true },
+    });
+    if (!sale) {
+      throw new NotFoundException(`Sales invoice ${saleId} not found.`);
+    }
+    if (sale.sourceChannel === 'POS') {
+      throw new BadRequestException(
+        'Partial installment payments are only supported on Back-Office Sales Invoices, not POS Terminal bills.',
+      );
+    }
+    if (
+      sale.status !== SaleStatus.PARTIALLY_PAID &&
+      Number(sale.paidAmount) >= Number(sale.totalAmount) - 0.005
+    ) {
+      throw new BadRequestException(
+        `Invoice ${sale.invoiceNumber} is already ${sale.status} and has no remaining balance.`,
+      );
+    }
+
+    const totalAmount = Number(sale.totalAmount);
+    const currentPaid = Number(sale.paidAmount);
+    const remainingDue = Math.max(0, Math.round((totalAmount - currentPaid) * 100) / 100);
+    if (remainingDue <= 0.005) {
+      throw new BadRequestException(`Invoice ${sale.invoiceNumber} is already paid in full.`);
+    }
+
+    const paymentsInput = dto.payments || [];
+    if (paymentsInput.length === 0 && !dto.creditNoteId) {
+      throw new BadRequestException('Please specify at least one payment method or a Credit Note to apply.');
+    }
+
+    return this.db.$transaction(async (tx: Prisma.TransactionClient) => {
+      let totalSettledThisTx = 0;
+      let cashChangeGiven = 0;
+
+      // 1. Optional Credit Note settlement
+      if (dto.creditNoteId) {
+        const cn = await tx.customerCreditNote.findFirst({
+          where: { id: dto.creditNoteId, merchantId },
+        });
+        if (!cn) {
+          throw new NotFoundException(`Credit Note ${dto.creditNoteId} not found.`);
+        }
+        if (cn.status === CreditNoteStatus.VOIDED || cn.status === CreditNoteStatus.APPLIED || Number(cn.remainingAmount) <= 0.005) {
+          throw new BadRequestException(`Credit Note ${cn.creditNoteNumber} has no remaining usable balance.`);
+        }
+        if (sale.customerId && cn.customerId && cn.customerId !== sale.customerId) {
+          throw new BadRequestException(`Credit Note ${cn.creditNoteNumber} belongs to a different customer.`);
+        }
+
+        const cnAvail = Number(cn.remainingAmount);
+        const requestedCnAmt = dto.creditNoteAmount ? Math.min(Number(dto.creditNoteAmount), cnAvail) : cnAvail;
+        const applyCnAmt = Math.min(requestedCnAmt, Math.max(0, remainingDue - totalSettledThisTx));
+        if (applyCnAmt <= 0.005) {
+          throw new BadRequestException('Credit note amount must be greater than zero.');
+        }
+
+        const nextApplied = Math.round((Number(cn.appliedAmount) + applyCnAmt) * 100) / 100;
+        const nextRemaining = Math.max(0, Math.round((Number(cn.totalAmount) - nextApplied) * 100) / 100);
+
+        await tx.customerCreditNote.update({
+          where: { id: cn.id },
+          data: {
+            appliedAmount: nextApplied,
+            remainingAmount: nextRemaining,
+            status: nextRemaining <= 0.005 ? CreditNoteStatus.APPLIED : CreditNoteStatus.PARTIALLY_APPLIED,
+          },
+        });
+
+        await tx.salePayment.create({
+          data: {
+            saleId: sale.id,
+            merchantId,
+            tenderType: TenderType.STORE_CREDIT,
+            amount: applyCnAmt,
+            referenceNumber: cn.creditNoteNumber,
+          },
+        });
+
+        totalSettledThisTx = Math.round((totalSettledThisTx + applyCnAmt) * 100) / 100;
+      }
+
+      // 2. Monetary payments (CASH, CARD, BANK_TRANSFER, etc.)
+      for (const p of paymentsInput) {
+        const amt = Math.round(Number(p.amount) * 100) / 100;
+        if (amt <= 0) continue;
+
+        const stillRemaining = Math.max(0, Math.round((remainingDue - totalSettledThisTx) * 100) / 100);
+        if (stillRemaining <= 0.005) {
+          throw new BadRequestException('Payment exceeds the remaining invoice balance due.');
+        }
+
+        if (p.tenderType !== TenderType.CASH && amt > stillRemaining + 0.01) {
+          throw new BadRequestException(
+            `Non-cash payment (${amt.toFixed(2)}) cannot exceed remaining balance due (${stillRemaining.toFixed(2)}).`,
+          );
+        }
+
+        const appliedAmt = Math.min(amt, stillRemaining);
+        if (p.tenderType === TenderType.CASH && amt > stillRemaining) {
+          cashChangeGiven = Math.round((cashChangeGiven + (amt - stillRemaining)) * 100) / 100;
+        }
+
+        await tx.salePayment.create({
+          data: {
+            saleId: sale.id,
+            merchantId,
+            tenderType: p.tenderType,
+            amount: appliedAmt,
+            referenceNumber: p.referenceNumber?.trim() || (dto.notes ? dto.notes.trim().slice(0, 90) : undefined),
+          },
+        });
+
+        totalSettledThisTx = Math.round((totalSettledThisTx + appliedAmt) * 100) / 100;
+      }
+
+      if (totalSettledThisTx <= 0) {
+        throw new BadRequestException('Total payment amount must be greater than zero.');
+      }
+
+      const newPaidAmount = Math.min(
+        totalAmount,
+        Math.round((currentPaid + totalSettledThisTx) * 100) / 100,
+      );
+      const isNowPaid = newPaidAmount >= totalAmount - 0.005;
+
+      const updatedSale = await tx.sale.update({
+        where: { id: sale.id },
+        data: {
+          paidAmount: newPaidAmount,
+          changeGiven: Math.round((Number(sale.changeGiven) + cashChangeGiven) * 100) / 100,
+          status: isNowPaid ? SaleStatus.COMPLETED : SaleStatus.PARTIALLY_PAID,
+        },
+        include: {
+          branch: { select: { id: true, code: true, name: true } },
+          customer: true,
+          cashier: { select: { id: true, firstName: true, lastName: true } },
+          payments: true,
+        },
+      });
+
+      if (sale.customerId && sale.customer) {
+        const currentCustBal = Number(sale.customer.outstandingBalance || 0);
+        const decrementAmt = Math.min(currentCustBal, totalSettledThisTx);
+        if (decrementAmt > 0) {
+          await tx.customer.update({
+            where: { id: sale.customerId },
+            data: {
+              outstandingBalance: Math.max(0, Math.round((currentCustBal - decrementAmt) * 100) / 100),
+            },
+          });
+        }
+      }
+
+      await tx.auditLog.create({
+        data: {
+          merchantId,
+          actorId,
+          actorType: 'MERCHANT_USER',
+          action: 'UPDATE' as any,
+          entityType: 'SaleInvoicePayment',
+          entityId: sale.id,
+          newValues: {
+            invoiceNumber: sale.invoiceNumber,
+            settledAmount: totalSettledThisTx,
+            newPaidAmount,
+            status: updatedSale.status,
+          },
+        },
+      });
+
+      return updatedSale;
+    });
+  }
+
+  private resolvePeriodBounds(period?: string, startDate?: string, endDate?: string) {
+    if (startDate || endDate) {
+      return {
+        ...(startDate && { gte: new Date(startDate) }),
+        ...(endDate && { lte: new Date(endDate) }),
+      };
+    }
+
+    if (!period || period === 'ALL' || period === 'CUSTOM') {
+      return undefined;
+    }
+
+    const now = new Date();
+    const end = new Date(now);
+    end.setHours(23, 59, 59, 999);
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+
+    switch (period.toUpperCase()) {
+      case 'TODAY':
+        break;
+      case 'YESTERDAY':
+        start.setDate(start.getDate() - 1);
+        end.setDate(end.getDate() - 1);
+        break;
+      case 'DAYS_7':
+        start.setDate(start.getDate() - 6);
+        break;
+      case 'DAYS_30':
+        start.setDate(start.getDate() - 29);
+        break;
+      case 'THIS_WEEK': {
+        const day = start.getDay();
+        const diff = start.getDate() - day + (day === 0 ? -6 : 1);
+        start.setDate(diff);
+        break;
+      }
+      case 'WEEKS_4':
+        start.setDate(start.getDate() - 27);
+        break;
+      case 'WEEKS_12':
+        start.setDate(start.getDate() - 83);
+        break;
+      case 'THIS_MONTH':
+        start.setDate(1);
+        break;
+      case 'MONTHS_3':
+        start.setMonth(start.getMonth() - 3);
+        break;
+      case 'MONTHS_6':
+        start.setMonth(start.getMonth() - 6);
+        break;
+      case 'THIS_YEAR':
+        start.setMonth(0, 1);
+        break;
+      default:
+        return undefined;
+    }
+
+    return { gte: start, lte: end };
   }
 
   async listSales(merchantId: string, query: ListSalesQueryDto) {
@@ -700,13 +1039,16 @@ export class PosCheckoutService {
       cashierId,
       customerId,
       status,
+      sourceChannel,
       search,
+      period,
       startDate,
       endDate,
       page = 1,
       limit = 20,
     } = query;
     const skip = (page - 1) * limit;
+    const dateRange = this.resolvePeriodBounds(period, startDate, endDate);
 
     const where: Prisma.SaleWhereInput = {
       merchantId,
@@ -717,45 +1059,68 @@ export class PosCheckoutService {
       ...(cashierId && { cashierId }),
       ...(customerId && { customerId }),
       ...(status && { status }),
+      ...(sourceChannel && { sourceChannel }),
       ...(search && {
         OR: [
           { invoiceNumber: { contains: search, mode: 'insensitive' } },
           { clientOperationId: { contains: search, mode: 'insensitive' } },
+          { customer: { name: { contains: search, mode: 'insensitive' } } },
+          { customer: { phone: { contains: search, mode: 'insensitive' } } },
         ],
       }),
-      ...((startDate || endDate) && {
-        createdAt: {
-          ...(startDate && { gte: new Date(startDate) }),
-          ...(endDate && { lte: new Date(endDate) }),
-        },
-      }),
+      ...(dateRange && { createdAt: dateRange }),
     };
 
-    const [total, items] = await Promise.all([
-      this.db.sale.count({ where }),
-      this.db.sale.findMany({
-        where,
-        skip,
-        take: limit,
-        include: {
-          branch: { select: { id: true, code: true, name: true } },
-          posTerminal: { select: { id: true, code: true, name: true } },
-          cashier: { select: { id: true, firstName: true, lastName: true } },
-          customer: { select: { id: true, name: true, phone: true } },
-          payments: { select: { tenderType: true, amount: true } },
-          _count: { select: { items: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
-    ]);
+    const [total, items, aggregates, completedCount, partiallyPaidCount, refundedCount] =
+      await Promise.all([
+        this.db.sale.count({ where }),
+        this.db.sale.findMany({
+          where,
+          skip,
+          take: limit,
+          include: {
+            branch: { select: { id: true, code: true, name: true } },
+            posTerminal: { select: { id: true, code: true, name: true } },
+            cashier: { select: { id: true, firstName: true, lastName: true } },
+            customer: { select: { id: true, name: true, phone: true } },
+            payments: { select: { tenderType: true, amount: true, referenceNumber: true } },
+            _count: { select: { items: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        }),
+        this.db.sale.aggregate({
+          where,
+          _sum: {
+            totalAmount: true,
+            paidAmount: true,
+          },
+        }),
+        this.db.sale.count({ where: { ...where, status: SaleStatus.COMPLETED } }),
+        this.db.sale.count({ where: { ...where, status: SaleStatus.PARTIALLY_PAID } }),
+        this.db.sale.count({
+          where: { ...where, status: { in: [SaleStatus.REFUNDED, SaleStatus.PARTIALLY_REFUNDED] } },
+        }),
+      ]);
+
+    const grossVolume = Number(aggregates._sum.totalAmount || 0);
+    const totalPaid = Number(aggregates._sum.paidAmount || 0);
 
     return {
       items,
+      summary: {
+        totalInvoices: total,
+        grossVolume,
+        totalPaid,
+        totalDue: Math.max(0, Math.round((grossVolume - totalPaid) * 100) / 100),
+        completedCount,
+        partiallyPaidCount,
+        refundedCount,
+      },
       meta: {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit),
+        totalPages: Math.ceil(total / limit) || 1,
       },
     };
   }
@@ -774,13 +1139,15 @@ export class PosCheckoutService {
           include: {
             variant: {
               include: {
-                product: { select: { id: true, code: true, name: true, unit: true } },
+                product: { select: { id: true, code: true, name: true, unit: true, itemIdentifierType: true } },
               },
             },
           },
         },
         payments: true,
         returns: true,
+        creditNotes: true,
+        tradeInsApplied: true,
       },
     });
 
@@ -795,25 +1162,36 @@ export class PosCheckoutService {
     const sale = await this.getSaleById(merchantId, id);
     const merchant = await this.db.merchant.findUnique({
       where: { id: merchantId },
-      select: { businessName: true, tradeName: true, taxNumber: true, contactEmail: true, contactPhone: true },
+      select: { businessName: true, tradeName: true, taxNumber: true, contactEmail: true, contactPhone: true, shopType: true },
     });
+
+    const grandTotal = Number(sale.totalAmount);
+    const paidAmount = Number(sale.paidAmount);
+    const balanceDue = Math.max(0, Math.round((grandTotal - paidAmount) * 100) / 100);
 
     return {
       receiptNumber: sale.invoiceNumber,
       issuedAt: sale.createdAt,
+      dueDate: sale.dueDate,
+      sourceChannel: sale.sourceChannel,
+      status: sale.status,
+      notes: sale.notes,
       store: {
         companyName: merchant?.tradeName || merchant?.businessName,
         taxNumber: merchant?.taxNumber,
+        shopType: merchant?.shopType || 'RETAIL',
         branchName: sale.branch.name,
         branchAddress: sale.branch.address,
         branchPhone: sale.branch.phone,
       },
       cashier: `${sale.cashier.firstName} ${sale.cashier.lastName}`,
-      counter: sale.posTerminal?.name || 'Main Checkout',
+      counter: sale.posTerminal?.name || (sale.sourceChannel === 'INVOICE' ? 'Sales Invoicing Desk' : 'Main Checkout'),
       customer: sale.customer ? { name: sale.customer.name, phone: sale.customer.phone } : null,
       items: sale.items.map((item) => ({
         sku: item.variant.sku,
         name: item.variant.product.name,
+        imeiNumber: item.imeiNumber || item.variant.imeiNumber,
+        serialNumber: item.serialNumber || item.variant.serialNumber,
         quantity: Number(item.quantity),
         unitPrice: Number(item.unitPrice),
         discount: Number(item.discountAmount),
@@ -826,14 +1204,16 @@ export class PosCheckoutService {
         subtotal: Number(sale.subtotal),
         discountTotal: Number(sale.discountAmount),
         taxTotal: Number(sale.taxAmount),
-        grandTotal: Number(sale.totalAmount),
-        paidAmount: Number(sale.paidAmount),
+        grandTotal,
+        paidAmount,
+        balanceDue,
         changeGiven: Number(sale.changeGiven),
       },
       tenders: sale.payments.map((p) => ({
         tenderType: p.tenderType,
         amount: Number(p.amount),
         reference: p.referenceNumber,
+        paidAt: p.createdAt,
       })),
       footer: {
         returnPolicy: 'Goods once sold can be exchanged within 7 days with original receipt.',

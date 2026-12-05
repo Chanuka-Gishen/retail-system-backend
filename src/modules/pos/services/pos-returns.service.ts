@@ -531,9 +531,47 @@ export class PosReturnsService {
     });
 
     if (!ret) {
+      const creditNote = await this.db.customerCreditNote.findFirst({
+        where: {
+          merchantId,
+          creditNoteNumber: cleanCode,
+        },
+        include: {
+          branch: { select: { id: true, code: true, name: true } },
+          customer: { select: { id: true, name: true, phone: true } },
+          sale: { select: { id: true, invoiceNumber: true } },
+        },
+      });
+
+      if (!creditNote) {
+        return {
+          isValid: false,
+          error: `Voucher or Credit Note "${cleanCode}" was not found or does not belong to this merchant.`,
+        };
+      }
+
+      const cnBal = Number(creditNote.remainingAmount || 0);
+      if (creditNote.status === 'VOIDED') {
+        return { isValid: false, voucherCode: creditNote.creditNoteNumber, error: `Credit Note ${creditNote.creditNoteNumber} has been voided.` };
+      }
+      if (creditNote.status === 'APPLIED' || cnBal <= 0.005) {
+        return { isValid: false, voucherCode: creditNote.creditNoteNumber, isRedeemed: true, error: `Credit Note ${creditNote.creditNoteNumber} has already been fully applied.` };
+      }
+      if (creditNote.expiresAt && new Date() > creditNote.expiresAt) {
+        return { isValid: false, voucherCode: creditNote.creditNoteNumber, isExpired: true, error: `Credit Note ${creditNote.creditNoteNumber} expired.` };
+      }
+
       return {
-        isValid: false,
-        error: `Voucher "${cleanCode}" was not found or does not belong to this merchant.`,
+        isValid: true,
+        voucherCode: creditNote.creditNoteNumber,
+        creditNoteId: creditNote.id,
+        returnNumber: creditNote.creditNoteNumber,
+        originalInvoiceNumber: creditNote.sale?.invoiceNumber || 'Standalone Credit Note',
+        initialAmount: Number(creditNote.totalAmount),
+        balance: cnBal,
+        expiresAt: creditNote.expiresAt,
+        customer: creditNote.customer,
+        branch: creditNote.branch,
       };
     }
 

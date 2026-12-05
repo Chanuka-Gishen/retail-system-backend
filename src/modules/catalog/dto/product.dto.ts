@@ -28,8 +28,21 @@ export class CreateVariantItemDto {
 
   @ApiPropertyOptional({ example: '8901234567890' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   barcode?: string;
+
+  @ApiPropertyOptional({ example: '356789101234567', description: 'IMEI number for mobile/electronic devices' })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  imeiNumber?: string;
+
+  @ApiPropertyOptional({ example: 'SN-APPL-998821', description: 'Serial / Part / Asset number for electronics' })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  serialNumber?: string;
 
   @ApiProperty({ example: 'Ceramic Coffee Mug - Royal Blue' })
   @IsString()
@@ -135,6 +148,12 @@ export class CreateProductDto {
   @IsString()
   imageUrl?: string;
 
+  @ApiPropertyOptional({ example: 'SKU', description: 'Primary identifier mode: SKU, IMEI, or SERIAL' })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  itemIdentifierType?: string;
+
   @ApiPropertyOptional({ default: false })
   @IsOptional()
   @IsBoolean()
@@ -143,8 +162,21 @@ export class CreateProductDto {
   // Single default variant fields (used when hasVariants is false)
   @ApiPropertyOptional({ example: '8901234567890' })
   @IsOptional()
+  @Transform(emptyToUndefined)
   @IsString()
   barcode?: string;
+
+  @ApiPropertyOptional({ example: '356789101234567', description: 'IMEI number for mobile/electronic devices' })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  imeiNumber?: string;
+
+  @ApiPropertyOptional({ example: 'SN-APPL-998821', description: 'Serial / Part / Asset number for electronics' })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  serialNumber?: string;
 
   @ApiPropertyOptional({ example: 450.0 })
   @IsOptional()
@@ -239,6 +271,12 @@ export class UpdateProductDto {
   @IsString()
   imageUrl?: string | null;
 
+  @ApiPropertyOptional({ example: 'SKU' })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @IsString()
+  itemIdentifierType?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()
@@ -253,8 +291,21 @@ export class UpdateVariantDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(emptyToNull)
   @IsString()
-  barcode?: string;
+  barcode?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(emptyToNull)
+  @IsString()
+  imeiNumber?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(emptyToNull)
+  @IsString()
+  serialNumber?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

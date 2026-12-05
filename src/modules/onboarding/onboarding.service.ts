@@ -153,6 +153,7 @@ export class OnboardingService {
           contactEmail,
           contactPhone: dto.contactPhone.trim(),
           currency: dto.currency || 'LKR',
+          shopType: (dto.shopType || 'RETAIL') as any,
           timezone: dto.timezone || 'Asia/Colombo',
           status: MerchantStatus.PENDING_APPROVAL as any,
         },
